@@ -1,9 +1,7 @@
-import { readFile } from "node:fs/promises";
-import path from "node:path";
 import { NextResponse } from "next/server";
-import { requireOwnedJob } from "../../../../../../lib/jobs/ownership";
-import { isR2Configured } from "../../../../../../lib/cloudflare/config";
-import { getSignedUrl } from "../../../../../../lib/jobs/storage";
+import { serveJobMediaResponse } from "@/lib/http/mediaResponse";
+import { requireOwnedJob } from "@/lib/jobs/ownership";
+import { inferImageMimeType } from "@/lib/media/mime";
 
 export async function GET(
   _request: Request,
@@ -18,15 +16,10 @@ export async function GET(
   const source = job.sourceImages[sourceIndex];
   if (!source) return new NextResponse("Source image not found", { status: 404 });
 
-  if (isR2Configured()) {
-    const url = await getSignedUrl(source.path);
-    return NextResponse.redirect(url);
-  }
-
-  const ext = path.extname(source.path).toLowerCase();
-  const contentType = ext === ".png" ? "image/png" : ext === ".webp" ? "image/webp" : "image/jpeg";
-  const file = await readFile(source.path);
-  return new NextResponse(file, {
-    headers: { "Content-Type": contentType, "Cache-Control": "public, max-age=3600" }
+  return serveJobMediaResponse({
+    storageKeyOrPath: source.path,
+    contentType: inferImageMimeType(source.path),
+    cacheControl: "public, max-age=3600",
+    notFoundMessage: "Source image not found",
   });
 }

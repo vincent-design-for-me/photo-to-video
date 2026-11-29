@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
-import { dispatchFrameRegeneration } from "../../../../../../../lib/inngest/dispatch";
-import { requireOwnedJob } from "../../../../../../../lib/jobs/ownership";
-import { claimFrameRegeneration, mutateJob } from "../../../../../../../lib/jobs/store";
+import { dispatchFrameRegeneration } from "@/lib/inngest/dispatch";
+import { requireOwnedJob } from "@/lib/jobs/ownership";
+import { claimFrameRegeneration, mutateJob } from "@/lib/jobs/store";
 
 export const maxDuration = 300;
 

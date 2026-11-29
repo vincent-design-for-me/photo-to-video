@@ -1,6 +1,6 @@
 import { serve } from "inngest/next";
-import { inngest } from "../../../lib/inngest/client";
-import { inngestFunctions } from "../../../lib/inngest/functions";
+import { inngest } from "@/lib/inngest/client";
+import { inngestFunctions } from "@/lib/inngest/functions";
 
 export const maxDuration = 300;
 

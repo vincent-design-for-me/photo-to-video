@@ -11,7 +11,11 @@ import {
   uploadBufferToStorage,
 } from "@/lib/jobs/storage";
 import { toPublicJob } from "@/lib/jobs/types";
-import { extensionForImage } from "@/lib/media/mime";
+import {
+  ALLOWED_UPLOAD_MIME_TYPES,
+  MAX_UPLOAD_BYTES,
+  extensionForImage,
+} from "@/lib/media/mime";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -159,9 +163,18 @@ async function handleMultipartCreate(request: Request, userId: string | undefine
   const uploadedKeys: string[] = [];
 
   for (const [index, file] of files.entries()) {
-    const extension = extensionForImage(file.name, file.type);
+    const contentType = (file.type || "image/jpeg").trim().toLowerCase();
+    if (!ALLOWED_UPLOAD_MIME_TYPES.has(contentType)) {
+      await deleteFromStorage(uploadedKeys);
+      return new NextResponse(`Unsupported image type "${contentType}" for ${file.name || `photo-${index + 1}`}`, { status: 400 });
+    }
+    if (file.size > MAX_UPLOAD_BYTES) {
+      await deleteFromStorage(uploadedKeys);
+      return new NextResponse(`Image "${file.name || `photo-${index + 1}`}" exceeds the 25 MB per-file limit`, { status: 400 });
+    }
+
+    const extension = extensionForImage(file.name, contentType);
     const safeName = `source-${index + 1}${extension}`;
-    const contentType = file.type || "image/jpeg";
     const buffer = Buffer.from(await file.arrayBuffer());
 
     const key = storageKey(jobId, `source/${safeName}`);

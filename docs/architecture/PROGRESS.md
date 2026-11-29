@@ -69,9 +69,18 @@
 - **Verification**: `npm run typecheck`, `npm test` (63/63).
 
 ### Batch 6 — Job Workflow Phase Deduplication & CLI Resume Modernization
-- **Status**: Done
+- **Status**: Done (`8d4cfa9`)
 - **Changes**:
   - Unified `lib/jobs/workflow.ts` (779 → 634 lines) around shared internal primitives (`withJobWorkDir`, `persistArtifact`, `recordGeneratedFrame`, `recordGeneratedClip`, `executeFrameGenerationInWorkDir`, `renderAndCompleteVideoInWorkDir`) so `runImagePhase`/`runVideoPhase` and Inngest durable steps share one canonical implementation.
   - Fixed prompt-step vs image-step failure attribution bug in frame generation; exported canonical `areAllFramesComplete()` (reused by `/api/jobs/[id]/run` and `scripts/resume-job.ts`).
   - Removed dead `runWorkflow` export and replaced 118-line `scripts/resume-job.ts` with a 36-line typed wrapper over `runImagePhase`/`runVideoPhase`.
 - **Verification**: `npm run typecheck`, `npm test` (64/64).
+
+### Batch 7 — API Media Response Unification & `@/` Import Normalization
+- **Status**: Done
+- **Changes**:
+  - Created `lib/http/mediaResponse.ts` (`parseByteRange`, `serveJobMediaResponse`) unifying R2 signed redirect, ENOENT -> 404 handling, and RFC-validated byte-range streaming with 416 responses.
+  - Refactored all 5 media routes (`assets`, `clips`, `download`, `frames`, `sources`) to delegate to `serveJobMediaResponse` + `inferImageMimeType`/`inferVideoMimeType`.
+  - Aligned multipart upload validation in `app/api/jobs/route.ts` with `ALLOWED_UPLOAD_MIME_TYPES` & `MAX_UPLOAD_BYTES`.
+  - Eliminated all 12 deep relative import files (`../../../...`) across `app/api/` in favor of `@/`.
+- **Verification**: `npm run typecheck`, `npm test` (66/66), 0 `../../` imports in `app/`.

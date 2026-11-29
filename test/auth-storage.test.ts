@@ -1,9 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { hasSessionCookieHeader } from "../lib/auth/cookies";
 import { buildLoginHref, canonicalizeAuthPath, isPublicPath, sanitizeNextPath } from "../lib/auth/paths";
 import { getR2Config, isCloudMode, isD1Configured, isR2Configured } from "../lib/cloudflare/config";
 import { D1HttpDatabase, normalizeD1Param } from "../lib/cloudflare/d1";
+import { parseByteRange, serveJobMediaResponse } from "../lib/http/mediaResponse";
 import { getStorageObjectKeyForPublicAsset, getStorageObjectKeyForWorkflowFile } from "../lib/jobs/publicAsset";
 import { DEFAULT_WORKFLOW_CONFIG } from "../lib/jobs/config";
 import { toJobDetailPayload, toPublicJob, type VideoJob } from "../lib/jobs/types";
@@ -180,4 +184,62 @@ test("toPublicJob and toJobDetailPayload omit internal rootDir without mutating 
   const detail = toJobDetailPayload(job, true);
   assert.equal("rootDir" in detail, false);
   assert.equal(detail.judgeEnabled, true);
+});
+
+test("parseByteRange handles standard, open-ended, suffix, and unsatisfiable ranges", () => {
+  assert.deepEqual(parseByteRange("bytes=0-9", 100), { start: 0, end: 9 });
+  assert.deepEqual(parseByteRange("bytes=50-", 100), { start: 50, end: 99 });
+  assert.deepEqual(parseByteRange("bytes=80-999", 100), { start: 80, end: 99 });
+  assert.deepEqual(parseByteRange("bytes=-20", 100), { start: 80, end: 99 });
+  assert.equal(parseByteRange("bytes=100-110", 100), "invalid");
+  assert.equal(parseByteRange("bytes=50-20", 100), "invalid");
+  assert.equal(parseByteRange("bytes=abc-def", 100), "invalid");
+  assert.equal(parseByteRange("items=0-5", 100), "invalid");
+});
+
+test("serveJobMediaResponse serves local files, returns 404 on missing files, and streams validated byte ranges", async () => {
+  const tmpDir = await mkdtemp(path.join(os.tmpdir(), "p2v-media-test-"));
+  const filePath = path.join(tmpDir, "clip.mp4");
+  await writeFile(filePath, Buffer.from("0123456789abcdef"));
+
+  try {
+    const missing = await serveJobMediaResponse({
+      storageKeyOrPath: path.join(tmpDir, "missing.mp4"),
+      contentType: "video/mp4",
+      notFoundMessage: "Clip missing",
+    });
+    assert.equal(missing.status, 404);
+    assert.equal(await missing.text(), "Clip missing");
+
+    const full = await serveJobMediaResponse({
+      storageKeyOrPath: filePath,
+      contentType: "video/mp4",
+      downloadFilename: "interior.mp4",
+    });
+    assert.equal(full.status, 200);
+    assert.equal(full.headers.get("content-disposition"), 'attachment; filename="interior.mp4"');
+    assert.equal(await full.text(), "0123456789abcdef");
+
+    const partial = await serveJobMediaResponse({
+      storageKeyOrPath: filePath,
+      contentType: "video/mp4",
+      request: new Request("http://localhost/clip", { headers: { range: "bytes=4-7" } }),
+      supportRange: true,
+    });
+    assert.equal(partial.status, 206);
+    assert.equal(partial.headers.get("content-range"), "bytes 4-7/16");
+    assert.equal(partial.headers.get("content-length"), "4");
+    assert.equal(await partial.text(), "4567");
+
+    const invalid = await serveJobMediaResponse({
+      storageKeyOrPath: filePath,
+      contentType: "video/mp4",
+      request: new Request("http://localhost/clip", { headers: { range: "bytes=50-60" } }),
+      supportRange: true,
+    });
+    assert.equal(invalid.status, 416);
+    assert.equal(invalid.headers.get("content-range"), "bytes */16");
+  } finally {
+    await rm(tmpDir, { recursive: true, force: true });
+  }
 });

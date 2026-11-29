@@ -10,7 +10,7 @@
 | DUP-02 | Job sanitization (`rootDir` stripping) | `app/api/jobs/route.ts`, `app/api/jobs/[id]/route.ts`, `app/(app)/jobs/[id]/page.tsx` | `toPublicJob` / `toJobDetailPayload` in `lib/jobs/types.ts` | Done (Batch 1) |
 | DUP-03 | Preview fallback flag | `kling.ts`, `klingSkill.ts`, `novartVideo.ts`, `nanoBanana.ts`, `ffmpeg.ts` (5 copies, subtle drift in `ffmpeg.ts`) | `isPreviewFallbackAllowed()` in `lib/config/env.ts` | Done (Batch 2) |
 | DUP-04 | Runtime env parsing (concurrency, polling, stale ms, judge threshold, boolean flags) | Scattered across 14 files (`inngest/functions.ts`, `workflow.ts`, `store.d1.ts`, `store.local.ts`, `kling*.ts`, `novartVideo.ts`, `judging.ts`, `ffmpeg.ts`) | `lib/config/env.ts` | Done (Batch 2) |
-| DUP-05 | Image MIME, file extension, and data-URI encoding | `judgeFrame.ts`, `nanoBanana.ts`, `novartVideo.ts`, `api/jobs/route.ts`, `api/jobs/upload-urls/route.ts`, `api/jobs/[id]/assets|frames|sources` (8 copies) | `lib/media/mime.ts` (+ `lib/media/files.ts` for Node FS) | In Progress (Batch 2 + 7) |
+| DUP-05 | Image MIME, file extension, and data-URI encoding | `judgeFrame.ts`, `nanoBanana.ts`, `novartVideo.ts`, `api/jobs/route.ts`, `api/jobs/upload-urls/route.ts`, `api/jobs/[id]/assets|frames|sources` (8 copies) | `lib/media/mime.ts` (+ `lib/media/files.ts` for Node FS) | Done (Batch 2 + 7) |
 | DUP-06 | Max images constant (`6`) | `lib/jobs/config.ts`, `lib/video/timeline.ts`, `api/jobs/route.ts`, `api/jobs/upload-urls/route.ts`, `app/components/home/uploadConfig.ts` | `MAX_JOB_IMAGES` in `lib/jobs/config.ts` | Done (Batch 2) |
 | DUP-07 | Bounded async worker pool | `runWithConcurrency` (`lib/http/fetchWithRetry.ts`) vs inline loop in `useUploadJob.ts` | `lib/async/concurrency.ts` | Done (Batch 2) |
 | DUP-08 | Session cookie names | `lib/auth/middleware.ts` & `lib/auth/session.ts` | `lib/auth/cookies.ts` (Edge-safe) | Done (Batch 3) |
@@ -18,7 +18,7 @@
 | DUP-10 | D1 REST POST & cache key logic | `D1HttpDatabase.queryOne` vs `queryRaw` (`lib/cloudflare/d1.ts`); cache key duplicated in `lib/db/index.ts` | Private `#postD1()` + `WeakMap` cache on `D1HttpDatabase` instance | Done (Batch 4) |
 | DUP-11 | Video provider polling loop, downloader, JSON path lookup & types | `kling.ts`, `klingSkill.ts`, `novartVideo.ts` (3 polling loops, 3 downloaders, 3 type sets, 2 `findString` copies) | `lib/providers/videoCommon.ts` (`pollAsyncVideoTask`, `downloadRemoteVideo`, `findString`, shared types) | Done (Batch 5) |
 | DUP-12 | Workflow image/video phase execution | `runImagePhase` vs `processSingleImageFrame` and `runVideoPhase` vs `submitClipGenerationStep`/`finalizeClipDownloadStep`/`finalizeVideoRenderStep` in `lib/jobs/workflow.ts`, plus `scripts/resume-job.ts` | Single step primitives composed by phase runners; `resume-job.ts` delegates to `runImagePhase`/`runVideoPhase` | Done (Batch 6) |
-| DUP-13 | API R2-or-local media response + Range streaming | 5 routes under `app/api/jobs/[id]/` (`assets`, `clips`, `download`, `frames`, `sources`) | `lib/http/mediaResponse.ts` | Planned (Batch 7) |
+| DUP-13 | API R2-or-local media response + Range streaming | 5 routes under `app/api/jobs/[id]/` (`assets`, `clips`, `download`, `frames`, `sources`) | `lib/http/mediaResponse.ts` | Done (Batch 7) |
 | DUP-14 | Before/After image slider | Inline `BeforeAfterSlider` in `JobClient.tsx` vs `GallerySlider.tsx` | `app/components/BeforeAfterSlider.tsx` | Planned (Batch 8) |
 | DUP-15 | BrandMark SVG | Inline in `AuthShell.tsx` and `LandingPage.tsx` | `app/components/BrandMark.tsx` | Planned (Batch 8) |
 | DUP-16 | MouseParticles cursor effect | Orphaned `app/components/home/MouseParticles.tsx` vs inline `useEffect` in `JobClient.tsx` | `app/components/MouseParticles.tsx` used by `JobClient.tsx` | Planned (Batch 8) |
@@ -38,7 +38,7 @@
 | 4 | Job store domain/repository separation (`store.ts` vs `store.d1.ts`/`store.local.ts`) + D1/Drizzle deduplication | P0 | High | Done |
 | 5 | Video provider unification (`videoCommon.ts`, single `pollAsyncVideoTask`, single `downloadRemoteVideo`, shared types & JSON-path helpers) | P0 | High | Done |
 | 6 | Workflow deduplication (`lib/jobs/workflow.ts` single step composition, fix prompt-failure step bug, delete dead `runWorkflow`, modernize `scripts/resume-job.ts`) | P0 | High | Done |
-| 7 | API media response consolidation (`lib/http/mediaResponse.ts` with ENOENT 404 + validated Range), unified upload validation, `@/` import normalization | P1 | Medium | Pending |
+| 7 | API media response consolidation (`lib/http/mediaResponse.ts` with ENOENT 404 + validated Range), unified upload validation, `@/` import normalization | P1 | Medium | Done |
 | 8 | UI consolidation (`BeforeAfterSlider`, `BrandMark`, `MouseParticles`, `ReuseAssetsPopover`), `JobClient` hook extraction, ObjectURL/timer leak fixes, delete dead components & AST-verified dead CSS in `app/styles.css` | P1 | High | Pending |
 | 9 | Repo hygiene (`supabase/`, tracked `.DS_Store`/`work/`/`test-output.mp4`/`tsconfig.tsbuildinfo`, `README.md`), AST architecture guardrail (`scripts/check-architecture.ts` + `test/architecture.test.ts`), `npm run verify` | P0 | Medium | Pending |
 

@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
-import { dispatchVideoPhase } from "../../../../../lib/inngest/dispatch";
-import { requireOwnedJob } from "../../../../../lib/jobs/ownership";
-import { claimJobExecution, mutateJob } from "../../../../../lib/jobs/store";
-import { recordReviewDecisions } from "../../../../../lib/jobs/judgements";
+import { dispatchVideoPhase } from "@/lib/inngest/dispatch";
+import { recordReviewDecisions } from "@/lib/jobs/judgements";
+import { requireOwnedJob } from "@/lib/jobs/ownership";
+import { claimJobExecution, mutateJob } from "@/lib/jobs/store";
 
 export const maxDuration = 300;
 
