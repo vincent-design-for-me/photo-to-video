@@ -8,7 +8,6 @@ import { Icon } from "@/app/components/Icon";
 import styles from "./AuthShell.module.css";
 
 type AuthShellProps = {
-  mode: "login" | "signup";
   titleLine1: string;
   titleLine2Italic: string;
   subtitle: string;

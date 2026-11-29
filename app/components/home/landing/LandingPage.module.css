@@ -562,26 +562,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.phone-menu-dot {
-  width: 28px;
-  height: 28px;
-  border-radius: var(--radius-full);
-  background-color: var(--a-surface-phone-ui);
-  border: 1px solid var(--a-hairline);
-  display: inline-flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-xxs);
-}
-
-.phone-menu-dot span {
-  width: 11px;
-  height: 1.5px;
-  background-color: var(--a-ink-strong);
-  border-radius: var(--radius-pill);
-}
-
 .phone-island {
   width: 72px;
   height: 20px;

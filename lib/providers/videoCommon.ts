@@ -107,21 +107,17 @@ export async function pollAsyncVideoTask(
   let consecutiveErrors = 0;
 
   for (let attempt = 0; attempt < attempts; attempt += 1) {
+    let check: VideoTaskStatus | null = null;
     try {
-      const check = await checkOnce();
+      check = await checkOnce();
       consecutiveErrors = 0;
-
-      if (check.status === "failed") {
-        throw new Error(check.error);
-      }
-      if (check.status === "succeed") {
-        return check.videoUrl;
-      }
     } catch (error) {
-      const isRetryableHttp =
-        error instanceof ProviderHttpError && isRetryableHttpStatus(error.status);
+      const isRetryable =
+        error instanceof ProviderHttpError
+          ? isRetryableHttpStatus(error.status)
+          : isTransientFetchError(error);
 
-      if (isRetryableHttp || isTransientFetchError(error)) {
+      if (isRetryable) {
         consecutiveErrors += 1;
         console.warn(
           `[${label}] task ${taskId} transient error (${consecutiveErrors}/${maxConsecutiveErrors}): ${formatErrorMessage(error)}`
@@ -134,7 +130,18 @@ export async function pollAsyncVideoTask(
       }
     }
 
-    await sleepFn(intervalMs);
+    if (check) {
+      if (check.status === "failed") {
+        throw new Error(check.error);
+      }
+      if (check.status === "succeed") {
+        return check.videoUrl;
+      }
+    }
+
+    if (attempt < attempts - 1) {
+      await sleepFn(intervalMs);
+    }
   }
 
   throw new Error(`${label} task ${taskId} timed out after ${attempts} polls`);

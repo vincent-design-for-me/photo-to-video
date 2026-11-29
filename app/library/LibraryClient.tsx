@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useEffect, useCallback } from "react";
+import { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import Image from "next/image";
 import {
   Cancel01Icon,
@@ -167,11 +167,12 @@ function DetailModal({
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") onClose();
     }
+    const prevOverflow = document.body.style.overflow;
     document.addEventListener("keydown", onKey);
     document.body.style.overflow = "hidden";
     return () => {
       document.removeEventListener("keydown", onKey);
-      document.body.style.overflow = "";
+      document.body.style.overflow = prevOverflow;
     };
   }, [onClose]);
 
@@ -229,6 +230,15 @@ export default function LibraryClient({ prompts }: { prompts: PromptEntry[] }) {
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [selected, setSelected] = useState<PromptEntry | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
 
   const filtered = useMemo(() => {
     const q = query.toLowerCase();
@@ -249,10 +259,17 @@ export default function LibraryClient({ prompts }: { prompts: PromptEntry[] }) {
   }, [query, activeCategory, activeStyle, activeScene]);
 
   const copy = useCallback((id: string, text: string) => {
-    navigator.clipboard.writeText(text).then(() => {
-      setCopiedId(id);
-      setTimeout(() => setCopiedId(null), 2000);
-    });
+    navigator.clipboard
+      ?.writeText(text)
+      .then(() => {
+        setCopiedId(id);
+        if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = setTimeout(() => {
+          copyTimerRef.current = null;
+          setCopiedId(null);
+        }, 2000);
+      })
+      .catch(() => {});
   }, []);
 
   const visible = filtered.slice(0, visibleCount);

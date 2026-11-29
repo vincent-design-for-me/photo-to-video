@@ -3,6 +3,7 @@ import { dispatchImagePhase, dispatchVideoPhase } from "@/lib/inngest/dispatch";
 import { requireOwnedJob } from "@/lib/jobs/ownership";
 import { claimJobExecution, mutateJob } from "@/lib/jobs/store";
 import { areAllFramesComplete } from "@/lib/jobs/workflow";
+import { formatErrorMessage } from "@/lib/observability/errors";
 
 export const maxDuration = 300;
 
@@ -33,7 +34,7 @@ export async function POST(_request: Request, context: { params: Promise<{ id: s
       : await dispatchImagePhase(id, job.userId);
     return NextResponse.json({ id, status: "running", queue: dispatched.mode }, { status: 202 });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Failed to enqueue job";
+    const message = formatErrorMessage(error, "Failed to enqueue job");
     await mutateJob(id, () => ({ status: "failed", error: message })).catch(() => {});
     return new NextResponse(message, { status: 502 });
   }

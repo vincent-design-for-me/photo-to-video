@@ -412,7 +412,7 @@ export async function checkNovartVideoTaskOnce(
       },
       {
         timeoutMs: 30_000,
-        maxAttempts: 2,
+        maxAttempts: options.maxAttempts ?? 2,
         baseDelayMs: 1000,
         fetchImpl: options.fetchImpl,
         label: "novartVideo:results",
@@ -458,17 +458,6 @@ export async function pollNovartVideoTask(
   );
 }
 
-export async function downloadNovartVideo(
-  videoUrl: string,
-  outputPath: string,
-  env: EnvRecord = process.env
-): Promise<string> {
-  return downloadRemoteVideo(videoUrl, outputPath, {
-    headers: getNovartDownloadHeaders(videoUrl, env),
-    label: "novartVideo:download",
-  });
-}
-
 export async function generateNovartVideoClip(input: NovartVideoClipInput): Promise<string> {
   const submission = await submitNovartVideoTask(input);
   if (submission.kind === "placeholder") {
@@ -476,7 +465,10 @@ export async function generateNovartVideoClip(input: NovartVideoClipInput): Prom
   }
 
   const videoUrl = await pollNovartVideoTask(submission.taskId);
-  return downloadNovartVideo(videoUrl, input.outputPath);
+  return downloadRemoteVideo(videoUrl, input.outputPath, {
+    headers: getNovartDownloadHeaders(videoUrl),
+    label: "novartVideo:download",
+  });
 }
 
 function resolveUrlAgainstBase(rawUrl: string, baseUrl: string): string {

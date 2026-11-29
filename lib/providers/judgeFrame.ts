@@ -1,4 +1,4 @@
-import { DEFAULT_JUDGE_THRESHOLD } from "../config/env";
+import { getJudgeThreshold } from "../config/env";
 import { fetchWithRetry } from "../http/fetchWithRetry";
 import type { FrameJudgement } from "../jobs/types";
 import { readImageAsDataUri } from "../media/files";
@@ -69,7 +69,7 @@ export async function judgeFrame(input: JudgeFrameInput): Promise<FrameJudgement
     throw new Error("Judge LLM is not configured. Set LLM_BASE_URL/LLM_API_KEY (and optionally JUDGE_MODEL) in .env.local.");
   }
 
-  const threshold = input.threshold ?? DEFAULT_JUDGE_THRESHOLD;
+  const threshold = input.threshold ?? getJudgeThreshold();
   const [beforeUri, afterUri] = await Promise.all([
     readImageAsDataUri(input.beforeImagePath),
     readImageAsDataUri(input.afterImagePath),

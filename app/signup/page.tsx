@@ -59,7 +59,6 @@ export default function SignupPage() {
 
   return (
     <AuthShell
-      mode="signup"
       titleLine1="Create your"
       titleLine2Italic="studio account"
       subtitle="Start free with 3 videos per month. No credit card required."

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { rm } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import nextConfig from "../next.config";
@@ -9,10 +10,9 @@ import { fetchWithRetry } from "../lib/http/fetchWithRetry";
 import { pollKlingTask } from "../lib/providers/kling";
 import { hasActiveFrameRegeneration, isJobRunningStale, isTimestampStale } from "../lib/jobs/stale";
 import { computeOutputDimensions, createJobStore } from "../lib/jobs/store";
-import { localJobRepository } from "../lib/jobs/store.local";
+import { createLocalJobRepository } from "../lib/jobs/store.local";
 import { areAllFramesComplete } from "../lib/jobs/workflow";
-
-const localStore = createJobStore(() => localJobRepository);
+import { formatErrorMessage } from "../lib/observability/errors";
 
 const noSleep = async () => {};
 
@@ -203,8 +203,10 @@ test("areAllFramesComplete requires every source image to have a completed image
 });
 
 test("atomic job claim prevents double-run, reclaims stale runs, and keeps concurrent frame regens isolated", async () => {
+  const tmpDataDir = await mkdtemp(path.join(os.tmpdir(), "p2v-stability-test-"));
+  const repo = createLocalJobRepository(tmpDataDir);
+  const localStore = createJobStore(() => repo);
   const jobId = `test-stability-${randomUUID()}`;
-  const jobDir = path.join(process.cwd(), ".data", "jobs", jobId);
 
   try {
     await localStore.createJob(
@@ -264,12 +266,27 @@ test("atomic job claim prevents double-run, reclaims stale runs, and keeps concu
     assert.equal(latest.steps.find((s) => s.id === "image-0")?.status, "running");
     assert.equal(latest.steps.find((s) => s.id === "image-1")?.status, "running");
 
+    // failJobStep marks the target step failed and records the error atomically.
+    await localStore.failJobStep(jobId, "image", 0, "upstream image timeout");
+    const afterFail = await localStore.getJob(jobId);
+    assert.equal(afterFail?.steps.find((s) => s.id === "image-0")?.status, "failed");
+    assert.equal(afterFail?.error, "upstream image timeout");
+
     // Partial mutation on frameJudgements does NOT clobber concurrent status transitions.
     await localStore.mutateJob(jobId, () => ({ status: "running" }));
     await localStore.mutateJob(jobId, () => ({ frameJudgements: [null, null] }));
     const afterJudge = await localStore.getJob(jobId);
     assert.equal(afterJudge?.status, "running");
   } finally {
-    await rm(jobDir, { recursive: true, force: true });
+    await rm(tmpDataDir, { recursive: true, force: true });
   }
+});
+
+test("formatErrorMessage returns clean fallback on empty errors and non-string objects", () => {
+  assert.equal(formatErrorMessage(new Error("boom"), "fallback"), "boom");
+  assert.equal(formatErrorMessage(new Error("   "), "fallback"), "fallback");
+  assert.equal(formatErrorMessage("  direct  ", "fallback"), "direct");
+  assert.equal(formatErrorMessage("", "fallback"), "fallback");
+  assert.equal(formatErrorMessage({}, "fallback"), "fallback");
+  assert.equal(formatErrorMessage(null, "fallback"), "fallback");
 });

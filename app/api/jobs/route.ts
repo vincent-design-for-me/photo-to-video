@@ -16,6 +16,7 @@ import {
   MAX_UPLOAD_BYTES,
   extensionForImage,
 } from "@/lib/media/mime";
+import { formatErrorMessage } from "@/lib/observability/errors";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -50,8 +51,7 @@ export async function GET() {
       jobs: jobs.map(toPublicJob),
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Failed to load jobs";
-    return new NextResponse(message, { status: 500 });
+    return new NextResponse(formatErrorMessage(error, "Failed to load jobs"), { status: 500 });
   }
 }
 
@@ -156,8 +156,7 @@ async function handleDirectUploadCreate(request: Request, userId: string | undef
       return new NextResponse("Job already exists", { status: 409 });
     }
     await deleteFromStorage(keys);
-    const message = error instanceof Error ? error.message : "Failed to create job";
-    return new NextResponse(`Job creation failed: ${message}`, { status: 500 });
+    return new NextResponse(`Job creation failed: ${formatErrorMessage(error, "Failed to create job")}`, { status: 500 });
   }
 }
 
@@ -206,8 +205,7 @@ async function handleMultipartCreate(request: Request, userId: string | undefine
       uploadedKeys.push(key);
     } catch (error) {
       await deleteFromStorage(uploadedKeys);
-      const message = error instanceof Error ? error.message : "Storage upload failed";
-      return new NextResponse(`Storage upload failed: ${message}`, { status: 500 });
+      return new NextResponse(`Storage upload failed: ${formatErrorMessage(error, "Storage upload failed")}`, { status: 500 });
     }
     assets.push(await buildJobAsset(key, file.name || safeName, contentType, buffer.byteLength));
   }
@@ -225,8 +223,7 @@ async function handleMultipartCreate(request: Request, userId: string | undefine
     return NextResponse.json({ id: job.id, status: job.status });
   } catch (error) {
     await deleteFromStorage(uploadedKeys);
-    const message = error instanceof Error ? error.message : "Failed to create job";
-    return new NextResponse(`Job creation failed: ${message}`, { status: 500 });
+    return new NextResponse(`Job creation failed: ${formatErrorMessage(error, "Failed to create job")}`, { status: 500 });
   }
 }
 

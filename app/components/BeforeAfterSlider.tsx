@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeftRightIcon } from "@hugeicons-pro/core-stroke-rounded";
 import { Icon } from "@/app/components/Icon";
 
@@ -32,6 +32,14 @@ export function BeforeAfterSlider({
   const [pos, setPos] = useState(50);
   const containerRef = useRef<HTMLDivElement>(null);
   const dragStartRef = useRef<{ x: number; y: number } | null>(null);
+  const dragCleanupRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    return () => {
+      dragCleanupRef.current?.();
+      dragCleanupRef.current = null;
+    };
+  }, []);
 
   const move = useCallback((clientX: number) => {
     const rect = containerRef.current?.getBoundingClientRect();
@@ -56,16 +64,21 @@ export function BeforeAfterSlider({
   const onDragStart = useCallback(
     (e: React.MouseEvent) => {
       e.preventDefault();
+      dragCleanupRef.current?.();
       if (suppressClickAfterDrag) {
         dragStartRef.current = { x: e.clientX, y: e.clientY };
       }
       const onMove = (ev: MouseEvent) => move(ev.clientX);
-      const onUp = () => {
+      const cleanup = () => {
         window.removeEventListener("mousemove", onMove);
-        window.removeEventListener("mouseup", onUp);
+        window.removeEventListener("mouseup", cleanup);
+        if (dragCleanupRef.current === cleanup) {
+          dragCleanupRef.current = null;
+        }
       };
+      dragCleanupRef.current = cleanup;
       window.addEventListener("mousemove", onMove);
-      window.addEventListener("mouseup", onUp);
+      window.addEventListener("mouseup", cleanup);
     },
     [move, suppressClickAfterDrag]
   );

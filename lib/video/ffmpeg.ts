@@ -4,6 +4,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { runWithConcurrency } from "../async/concurrency";
 import { getPipelineConcurrencyConfig, isPreviewFallbackAllowed } from "../config/env";
+import { formatErrorMessage } from "../observability/errors";
 import { buildTimelinePlan } from "./timeline";
 
 const execFileAsync = promisify(execFile);
@@ -83,7 +84,7 @@ export async function createPlaceholderClip(input: PlaceholderClipInput): Promis
   } catch (error) {
     if (!isPreviewFallbackAllowed()) {
       throw new Error(
-        `FFmpeg failed to create preview clip (${ffmpegBinary}): ${error instanceof Error ? error.message : String(error)}`
+        `FFmpeg failed to create preview clip (${ffmpegBinary}): ${formatErrorMessage(error)}`
       );
     }
     await writeFile(input.outputPath, "FFmpeg is required to generate preview video clips.\n");
@@ -107,35 +108,32 @@ export async function renderFinalVideo(input: RenderFinalVideoInput): Promise<st
   ].join(",");
 
   // Bound concurrency and thread count so Serverless containers don't OOM or exhaust /tmp.
+  const sharedEncodeArgs = [
+    "-vf",
+    vf,
+    "-r",
+    "30",
+    "-c:v",
+    "libx264",
+    "-preset",
+    "veryfast",
+    "-c:a",
+    "aac",
+    "-ar",
+    "44100",
+    "-ac",
+    "2",
+    "-threads",
+    String(ffmpegThreads),
+  ];
+
   const normalized = await runWithConcurrency(plan.segments, ffmpegConcurrency, async (segment) => {
     const output = path.join(path.dirname(input.outputPath), "work", `normalized-${segment.index}.mp4`);
     const sourceHasAudio = await hasAudioStream(segment.source);
+    const duration = String(segment.durationSeconds);
 
-    const args = sourceHasAudio
-      ? [
-          "-y",
-          "-i",
-          segment.source,
-          "-t",
-          String(segment.durationSeconds),
-          "-vf",
-          vf,
-          "-r",
-          "30",
-          "-c:v",
-          "libx264",
-          "-preset",
-          "veryfast",
-          "-c:a",
-          "aac",
-          "-ar",
-          "44100",
-          "-ac",
-          "2",
-          "-threads",
-          String(ffmpegThreads),
-          output,
-        ]
+    const inputArgs = sourceHasAudio
+      ? ["-y", "-i", segment.source, "-t", duration]
       : [
           "-y",
           "-i",
@@ -143,35 +141,18 @@ export async function renderFinalVideo(input: RenderFinalVideoInput): Promise<st
           "-f",
           "lavfi",
           "-t",
-          String(segment.durationSeconds),
+          duration,
           "-i",
           "anullsrc=channel_layout=stereo:sample_rate=44100",
           "-t",
-          String(segment.durationSeconds),
+          duration,
           "-map",
           "0:v:0",
           "-map",
           "1:a:0",
-          "-vf",
-          vf,
-          "-r",
-          "30",
-          "-c:v",
-          "libx264",
-          "-preset",
-          "veryfast",
-          "-c:a",
-          "aac",
-          "-ar",
-          "44100",
-          "-ac",
-          "2",
-          "-threads",
-          String(ffmpegThreads),
-          output,
         ];
 
-    await execFileAsync(ffmpegBinary, args, {
+    await execFileAsync(ffmpegBinary, [...inputArgs, ...sharedEncodeArgs, output], {
       timeout: ffmpegTimeoutMs,
       maxBuffer: FFMPEG_MAX_BUFFER,
     });

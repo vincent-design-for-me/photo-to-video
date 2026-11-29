@@ -12,8 +12,6 @@
   --accent-strong: #0c5146;
   --amber: #d9a331;
   --danger: #a33b2e;
-  --soft-blue: #dde6ec;
-  --soft-cream: #f3ebde;
 
   /* ── Spacing scale (DESIGN.md › spacing). Brand-neutral; use these instead
      of inline px so the 4px rhythm stays consistent across new code. ── */

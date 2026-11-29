@@ -9,6 +9,7 @@ import {
   MAX_UPLOAD_BYTES,
   extensionForImage,
 } from "@/lib/media/mime";
+import { formatErrorMessage } from "@/lib/observability/errors";
 
 type UploadFileMeta = {
   name?: unknown;
@@ -63,8 +64,7 @@ export async function POST(request: Request) {
         size,
       });
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Failed to prepare upload URL";
-      return new NextResponse(message, { status: 500 });
+      return new NextResponse(formatErrorMessage(error, "Failed to prepare upload URL"), { status: 500 });
     }
   }
 

@@ -56,7 +56,6 @@ export default function LoginPage() {
 
   return (
     <AuthShell
-      mode="login"
       titleLine1="Welcome back,"
       titleLine2Italic="keep creating"
       subtitle="Sign in to access your video library, saved room presets, and active renders."

@@ -279,6 +279,25 @@ export function createJobStore(resolveRepo: () => JobRepository) {
     if (!result) throw new Error(`Job ${jobId} was not found`);
   }
 
+  async function failJobStep(
+    jobId: string,
+    kind: StepKind,
+    index: number,
+    errorMessage?: string
+  ): Promise<void> {
+    await mutateJob(jobId, (job) => {
+      const now = new Date().toISOString();
+      return {
+        ...(errorMessage !== undefined ? { error: errorMessage } : {}),
+        steps: job.steps.map((step) =>
+          step.kind === kind && step.index === index
+            ? { ...step, status: "failed" as const, updatedAt: now }
+            : step
+        ),
+      };
+    });
+  }
+
   return {
     ensureJobDirs,
     createJob,
@@ -287,6 +306,7 @@ export function createJobStore(resolveRepo: () => JobRepository) {
     claimJobExecution,
     claimFrameRegeneration,
     updateJobStep,
+    failJobStep,
     buildJobAsset,
     getJobsByUser,
   };
@@ -303,5 +323,6 @@ export const mutateJob = defaultStore.mutateJob;
 export const claimJobExecution = defaultStore.claimJobExecution;
 export const claimFrameRegeneration = defaultStore.claimFrameRegeneration;
 export const updateJobStep = defaultStore.updateJobStep;
+export const failJobStep = defaultStore.failJobStep;
 export const buildJobAsset = defaultStore.buildJobAsset;
 export const getJobsByUser = defaultStore.getJobsByUser;

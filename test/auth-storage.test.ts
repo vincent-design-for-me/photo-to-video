@@ -7,7 +7,7 @@ import { hasSessionCookieHeader } from "../lib/auth/cookies";
 import { buildLoginHref, canonicalizeAuthPath, isPublicPath, sanitizeNextPath } from "../lib/auth/paths";
 import { getR2Config, isCloudMode, isD1Configured, isR2Configured } from "../lib/cloudflare/config";
 import { D1HttpDatabase, normalizeD1Param } from "../lib/cloudflare/d1";
-import { parseByteRange, serveJobMediaResponse } from "../lib/http/mediaResponse";
+import { parseByteRange, parseIndexParam, serveJobMediaResponse } from "../lib/http/mediaResponse";
 import { getStorageObjectKeyForPublicAsset, getStorageObjectKeyForWorkflowFile } from "../lib/jobs/publicAsset";
 import { DEFAULT_WORKFLOW_CONFIG } from "../lib/jobs/config";
 import { createJobStore } from "../lib/jobs/store";
@@ -205,6 +205,13 @@ test("parseByteRange handles standard, open-ended, suffix, and unsatisfiable ran
   assert.equal(parseByteRange("bytes=50-20", 100), "invalid");
   assert.equal(parseByteRange("bytes=abc-def", 100), "invalid");
   assert.equal(parseByteRange("items=0-5", 100), "invalid");
+
+  assert.equal(parseIndexParam("0"), 0);
+  assert.equal(parseIndexParam("12"), 12);
+  assert.equal(parseIndexParam("0abc"), null);
+  assert.equal(parseIndexParam("-1"), null);
+  assert.equal(parseIndexParam("1.5"), null);
+  assert.equal(parseIndexParam(""), null);
 });
 
 test("serveJobMediaResponse serves local files, returns 404 on missing files, and streams validated byte ranges", async () => {

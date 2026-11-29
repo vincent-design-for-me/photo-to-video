@@ -2,13 +2,13 @@ import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { isPreviewFallbackAllowed } from "../config/env";
 import { fetchWithRetry, sameOriginBearerHeaders } from "../http/fetchWithRetry";
+import { readImageAsDataUri } from "../media/files";
 import { inferImageMimeType } from "../media/mime";
 import { buildGeminiGenerateContentUrl, extractGeminiInlineImageData, getImageGenerationConfig, readGeminiJsonResponse } from "./geminiCompat";
 import type { ImageGenerationConfig } from "./geminiCompat";
 import { getLLMConfig } from "./llmConfig";
 
 type GenerateInteriorFrameInput = {
-  jobId: string;
   sourceImagePath: string;
   prompt: string;
   aspectRatio: string;
@@ -187,13 +187,10 @@ type GenerateNanoBananaPromptInput = {
 };
 
 export async function generateNanoBananaPromptForImage(input: GenerateNanoBananaPromptInput): Promise<string> {
-  const imageData = await readFile(input.sourceImagePath);
-  const mimeType = inferImageMimeType(input.sourceImagePath);
-  const base64Data = imageData.toString("base64");
-
   const llm = getLLMConfig();
 
   if (llm) {
+    const dataUri = await readImageAsDataUri(input.sourceImagePath);
     const userRequestPart = input.userRequest?.trim()
       ? [{
           type: "text" as const,
@@ -219,7 +216,7 @@ export async function generateNanoBananaPromptForImage(input: GenerateNanoBanana
                 ...userRequestPart,
                 {
                   type: "image_url",
-                  image_url: { url: `data:${mimeType};base64,${base64Data}` }
+                  image_url: { url: dataUri }
                 }
               ]
             }
@@ -260,8 +257,8 @@ export function extractNanoBananaPrompt(text: string): string {
     /4\.\s*Nano Banana Prompt[:\s]+([^]+)/i,
     /3\.\s*Nano Banana Prompt[:\s]+([^]+)/i,
     /Nano Banana Prompt[:\s]+([^]+)/i,
-    /4\.\s+(.+)/,
-    /3\.\s+(.+)/,
+    /(?:^|\n)4\.\s+([^]+)/,
+    /(?:^|\n)3\.\s+([^]+)/,
   ];
   for (const pattern of patterns) {
     const match = text.match(pattern);

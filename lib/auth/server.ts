@@ -15,13 +15,19 @@ const DEFAULT_TRUSTED_ORIGINS = [
 /** How long a signed session cookie is trusted before D1 is consulted again. */
 const SESSION_COOKIE_CACHE_SECONDS = 5 * 60;
 
+function normalizeOriginUrl(raw?: string): string | undefined {
+  const trimmed = raw?.trim().replace(/\/$/, "");
+  if (!trimmed) return undefined;
+  return trimmed.startsWith("http://") || trimmed.startsWith("https://")
+    ? trimmed
+    : `https://${trimmed}`;
+}
+
 function resolveBaseURL(): string {
-  const configured = process.env.BETTER_AUTH_URL?.trim();
-  if (configured) return configured.replace(/\/$/, "");
-  const vercelUrl = process.env.VERCEL_URL?.trim();
-  if (vercelUrl) {
-    return vercelUrl.startsWith("http") ? vercelUrl.replace(/\/$/, "") : `https://${vercelUrl}`;
-  }
+  const configured = normalizeOriginUrl(process.env.BETTER_AUTH_URL);
+  if (configured) return configured;
+  const vercelUrl = normalizeOriginUrl(process.env.VERCEL_URL);
+  if (vercelUrl) return vercelUrl;
   return "http://localhost:3000";
 }
 
@@ -29,13 +35,13 @@ function resolveTrustedOrigins(): string[] {
   const origins = new Set<string>(DEFAULT_TRUSTED_ORIGINS);
   const envOrigins = [
     process.env.BETTER_AUTH_URL,
-    process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : undefined,
-    process.env.VERCEL_BRANCH_URL ? `https://${process.env.VERCEL_BRANCH_URL}` : undefined,
+    process.env.VERCEL_URL,
+    process.env.VERCEL_BRANCH_URL,
     ...(process.env.BETTER_AUTH_TRUSTED_ORIGINS?.split(",") ?? []),
   ];
   for (const raw of envOrigins) {
-    const trimmed = raw?.trim().replace(/\/$/, "");
-    if (trimmed) origins.add(trimmed);
+    const normalized = normalizeOriginUrl(raw);
+    if (normalized) origins.add(normalized);
   }
   if (process.env.NODE_ENV !== "production") {
     origins.add("http://localhost:3000");

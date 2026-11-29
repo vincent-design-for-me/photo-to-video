@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { serveJobMediaResponse } from "@/lib/http/mediaResponse";
+import { parseIndexParam, serveJobMediaResponse } from "@/lib/http/mediaResponse";
 import { requireOwnedJob } from "@/lib/jobs/ownership";
 import { inferImageMimeType } from "@/lib/media/mime";
 
@@ -8,12 +8,12 @@ export async function GET(
   context: { params: Promise<{ id: string; index: string }> }
 ) {
   const { id, index } = await context.params;
+  const frameIndex = parseIndexParam(index);
   const result = await requireOwnedJob(id);
   if (result.response) return result.response;
   const { job } = result;
 
-  const frameIndex = parseInt(index, 10);
-  const framePath = job.generatedFrames[frameIndex];
+  const framePath = frameIndex === null ? undefined : job.generatedFrames[frameIndex];
   if (!framePath) return new NextResponse("Frame not found", { status: 404 });
 
   return serveJobMediaResponse({

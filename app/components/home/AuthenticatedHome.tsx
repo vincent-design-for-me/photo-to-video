@@ -17,6 +17,7 @@ export function AuthenticatedHome() {
   const [pickingStyle, setPickingStyle] = useState(false);
   const initialTabChosenRef = useRef(false);
   const fetchInFlightRef = useRef(false);
+  const pendingRefreshRef = useRef(false);
   const optimisticRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -28,7 +29,10 @@ export function AuthenticatedHome() {
   }, []);
 
   const loadJobs = useCallback(async () => {
-    if (fetchInFlightRef.current) return;
+    if (fetchInFlightRef.current) {
+      pendingRefreshRef.current = true;
+      return;
+    }
     if (typeof document !== "undefined" && document.hidden) return;
     fetchInFlightRef.current = true;
     try {
@@ -46,6 +50,10 @@ export function AuthenticatedHome() {
     } finally {
       fetchInFlightRef.current = false;
       setLoadingJobs(false);
+      if (pendingRefreshRef.current) {
+        pendingRefreshRef.current = false;
+        void loadJobs();
+      }
     }
   }, []);
 

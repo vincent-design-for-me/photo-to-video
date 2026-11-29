@@ -80,7 +80,7 @@ function ReuseAssetsPopover({
                 type="button"
                 className={styles["reuse-item"]}
                 title={`${asset.jobStyle} · ${asset.name}`}
-                disabled={importingUrl === asset.url}
+                disabled={Boolean(importingUrl)}
                 onClick={async () => {
                   await onSelectAsset(asset.url, asset.name);
                   onOpenChange(false);

@@ -10,7 +10,6 @@ import {
   FULL_STRUCTURE_LOCK_PREAMBLE,
   SHELL_LOCK_PREAMBLE,
   buildImagePromptForStyle,
-  getInteriorStylePrompt,
 } from "../prompts/interiorStyles";
 import {
   downloadKlingVideo,
@@ -24,12 +23,8 @@ import { DEFAULT_WORKFLOW_CONFIG } from "./config";
 import { setFrameJudgement } from "./judgements";
 import { judgeAllFrames, judgeFrameAndStore } from "./judging";
 import { downloadFromStorage, storageKey, uploadToStorage } from "./storage";
-import { getJob, mutateJob, updateJobStep } from "./store";
+import { failJobStep, getJob, mutateJob, updateJobStep } from "./store";
 import type { VideoJob } from "./types";
-
-export function buildNanoBananaPrompt(styleIdOrPrompt: string): string {
-  return getInteriorStylePrompt(styleIdOrPrompt).imagePrompt;
-}
 
 export function buildKlingMotionPrompt(motion: string): string {
   return `transform from image one to image two with dramatic sound effect when the scene changes with Morph Transition. ${motion}`;
@@ -171,7 +166,7 @@ async function ensureJobRunning(jobId: string): Promise<VideoJob> {
   const job = await getJob(jobId);
   if (!job) throw new Error(`Job ${jobId} was not found`);
   if (job.status !== "running") {
-    await mutateJob(jobId, () => ({ status: "running", error: undefined }));
+    return (await mutateJob(jobId, () => ({ status: "running", error: undefined }))) ?? job;
   }
   return job;
 }
@@ -234,7 +229,6 @@ async function executeFrameGenerationInWorkDir(
     const localFramePath = path.join(workDir, "generated", `frame-${index + 1}.png`);
     await mkdir(path.dirname(localFramePath), { recursive: true });
     await generateInteriorFrame({
-      jobId,
       sourceImagePath: sourceLocalPath,
       prompt: `${framePrompt}${FULL_STRUCTURE_LOCK_PREAMBLE}`,
       aspectRatio: config.aspectRatio,
@@ -270,17 +264,22 @@ async function renderAndCompleteVideoInWorkDir(
     finalVideoPath = job.generatedClips[0];
   } else {
     await updateJobStep(jobId, "render", 0, "running");
-    const localFinalPath = path.join(workDir, "final.mp4");
-    await renderFinalVideo({
-      clipPaths: localClipPaths,
-      outputPath: localFinalPath,
-      clipSeconds: config.clipSeconds,
-      width: config.outputWidth,
-      height: config.outputHeight,
-    });
+    try {
+      const localFinalPath = path.join(workDir, "final.mp4");
+      await renderFinalVideo({
+        clipPaths: localClipPaths,
+        outputPath: localFinalPath,
+        clipSeconds: config.clipSeconds,
+        width: config.outputWidth,
+        height: config.outputHeight,
+      });
 
-    finalVideoPath = await persistArtifact(jobId, localFinalPath, "final.mp4", "video/mp4");
-    await updateJobStep(jobId, "render", 0, "complete", finalVideoPath);
+      finalVideoPath = await persistArtifact(jobId, localFinalPath, "final.mp4", "video/mp4");
+      await updateJobStep(jobId, "render", 0, "complete", finalVideoPath);
+    } catch (error) {
+      await failJobStep(jobId, "render", 0).catch(() => {});
+      throw error;
+    }
   }
 
   const finalJob = await mutateJob(jobId, () => ({
@@ -450,7 +449,6 @@ export async function regenerateFrame(
       const sourceLocalPath = await resolveLocalSourceImage(job, index, regenWorkDir);
       await mkdir(path.dirname(localFramePath), { recursive: true });
       await generateInteriorFrame({
-        jobId,
         sourceImagePath: sourceLocalPath,
         prompt: `${newPrompt}${SHELL_LOCK_PREAMBLE}`,
         aspectRatio: config.aspectRatio,
@@ -468,17 +466,7 @@ export async function regenerateFrame(
       await judgeFrameAndStore(jobId, index, sourceLocalPath, localFramePath);
     } catch (error) {
       const message = formatErrorMessage(error, "Regeneration failed");
-      await mutateJob(jobId, (current) => {
-        const now = new Date().toISOString();
-        return {
-          error: message,
-          steps: current.steps.map((s) =>
-            s.kind === "image" && s.index === index
-              ? { ...s, status: "failed" as const, updatedAt: now }
-              : s
-          ),
-        };
-      }).catch(() => {});
+      await failJobStep(jobId, "image", index, message).catch(() => {});
       throw error;
     }
   });

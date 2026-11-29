@@ -1,5 +1,6 @@
 import { createReadStream } from "node:fs";
-import { readFile, stat } from "node:fs/promises";
+import { stat } from "node:fs/promises";
+import { Readable } from "node:stream";
 import { NextResponse } from "next/server";
 import { isR2Configured } from "../cloudflare/config";
 import { getSignedUrl } from "../jobs/storage";
@@ -8,6 +9,16 @@ export type ByteRange = {
   start: number;
   end: number;
 };
+
+/**
+ * Strictly parse a non-negative integer route segment (e.g. `[index]`).
+ * Rejects partial numeric strings like `"0abc"` or negative numbers.
+ */
+export function parseIndexParam(raw: string): number | null {
+  if (!/^\d+$/.test(raw)) return null;
+  const parsed = Number(raw);
+  return Number.isSafeInteger(parsed) ? parsed : null;
+}
 
 /**
  * Parse a single RFC 9110 `bytes=...` Range header against a known file size.
@@ -53,19 +64,7 @@ function fileStreamToWebReadable(filePath: string, range?: ByteRange): ReadableS
   const stream = range
     ? createReadStream(filePath, { start: range.start, end: range.end })
     : createReadStream(filePath);
-
-  return new ReadableStream<Uint8Array>({
-    start(controller) {
-      stream.on("data", (chunk) => {
-        controller.enqueue(typeof chunk === "string" ? Buffer.from(chunk) : chunk);
-      });
-      stream.on("end", () => controller.close());
-      stream.on("error", (err) => controller.error(err));
-    },
-    cancel() {
-      stream.destroy();
-    },
-  });
+  return Readable.toWeb(stream) as unknown as ReadableStream<Uint8Array>;
 }
 
 export type ServeJobMediaOptions = {
@@ -102,7 +101,11 @@ export async function serveJobMediaResponse(
       3600,
       downloadFilename ? { download: downloadFilename } : undefined
     );
-    return NextResponse.redirect(url);
+    return NextResponse.redirect(url, {
+      headers: {
+        "Cache-Control": cacheControl ?? "private, no-store",
+      },
+    });
   }
 
   let fileSize: number;
@@ -155,6 +158,10 @@ export async function serveJobMediaResponse(
     });
   }
 
-  const file = await readFile(storageKeyOrPath);
-  return new NextResponse(file, { headers: baseHeaders });
+  return new NextResponse(fileStreamToWebReadable(storageKeyOrPath), {
+    headers: {
+      ...baseHeaders,
+      "Content-Length": String(fileSize),
+    },
+  });
 }

@@ -16,6 +16,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     storageKeyOrPath: job.finalVideoPath,
     contentType: "video/mp4",
     request,
+    cacheControl: "no-store",
     supportRange: !asAttachment,
     downloadFilename: asAttachment ? `interior-video-${id}.mp4` : undefined,
     notFoundMessage: "Final video not ready",

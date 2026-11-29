@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   AiImageIcon,
   AiMagicIcon,
@@ -17,8 +18,15 @@ import {
 import { BeforeAfterSlider } from "@/app/components/BeforeAfterSlider";
 import { Icon, type IconSvgElement } from "@/app/components/Icon";
 import { MouseParticles } from "@/app/components/MouseParticles";
-import { isJobRunningStale, isTimestampStale } from "@/lib/jobs/stale";
+import { buildLoginHref } from "@/lib/auth/paths";
+import {
+  DEFAULT_STALE_REGEN_MS,
+  hasActiveFrameRegeneration,
+  isJobRunningStale,
+  isTimestampStale,
+} from "@/lib/jobs/stale";
 import type { JobDetailPayload, JobStep } from "@/lib/jobs/types";
+import { formatErrorMessage } from "@/lib/observability/errors";
 import styles from "./JobClient.module.css";
 
 const STEP_KIND_ICONS: Record<JobStep["kind"], IconSvgElement> = {
@@ -43,6 +51,7 @@ export default function JobClient({
   initialError?: string;
   initialJob?: JobDetailPayload | null;
 }) {
+  const router = useRouter();
   const [job, setJob] = useState<JobDetailPayload | null>(initialJob);
   const [error, setError] = useState(initialError);
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
@@ -70,6 +79,13 @@ export default function JobClient({
       pollInFlightRef.current = true;
       try {
         const response = await fetch(`/api/jobs/${id}`, { cache: "no-store" });
+        if (response.status === 401) {
+          if (active) {
+            active = false;
+            router.replace(buildLoginHref(`/jobs/${id}`));
+          }
+          return;
+        }
         if (!response.ok) throw new Error(await response.text());
         const payload = (await response.json()) as JobDetailPayload;
         if (active) {
@@ -78,17 +94,20 @@ export default function JobClient({
           if (payload.status !== "awaiting_review") {
             setApproving(false);
           }
-          // Remove from localRegen any index whose step has settled (complete or failed)
+          // Remove from localRegen any index whose step has settled (complete, failed, or stale)
           setLocalRegen((prev) =>
             prev.filter((i) => {
               const step = payload.steps.find((s) => s.kind === "image" && s.index === i);
-              return step?.status === "running";
+              return (
+                step?.status === "running" &&
+                !isTimestampStale(step.updatedAt, DEFAULT_STALE_REGEN_MS)
+              );
             })
           );
         }
       } catch (loadError) {
         if (active) {
-          setError(loadError instanceof Error ? loadError.message : "Could not load job");
+          setError(formatErrorMessage(loadError, "Could not load job"));
         }
       } finally {
         pollInFlightRef.current = false;
@@ -112,7 +131,7 @@ export default function JobClient({
       clearInterval(interval);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [id, isTerminal]);
+  }, [id, isTerminal, router]);
 
   useEffect(() => {
     if (lightbox === null) return;
@@ -140,7 +159,7 @@ export default function JobClient({
       }
       setJob((prev) => (prev ? { ...prev, status: "running", error: undefined } : prev));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to resume job");
+      setError(formatErrorMessage(err, "Failed to resume job"));
     } finally {
       setRetrying(false);
     }
@@ -150,6 +169,7 @@ export default function JobClient({
     if (selectedIndex === null || !editText.trim() || submitting) return;
     const targetIndex = selectedIndex;
     setSubmitting(true);
+    setError("");
     try {
       const res = await fetch(`/api/jobs/${id}/frames/${targetIndex}/regenerate`, {
         method: "POST",
@@ -164,6 +184,8 @@ export default function JobClient({
       setSelectedIndex(null);
       setEditText("");
       setLocalRegen((prev) => prev.includes(targetIndex) ? prev : [...prev, targetIndex]);
+    } catch (err) {
+      setError(formatErrorMessage(err, "Failed to start frame regeneration"));
     } finally {
       setSubmitting(false);
     }
@@ -172,13 +194,15 @@ export default function JobClient({
   async function approveAndGenerate() {
     if (approving) return;
     setApproving(true);
+    setError("");
     try {
       const res = await fetch(`/api/jobs/${id}/approve`, { method: "POST" });
       if (!res.ok) {
         setError(await res.text());
         setApproving(false);
       }
-    } catch {
+    } catch (err) {
+      setError(formatErrorMessage(err, "Failed to start video generation"));
       setApproving(false);
     }
   }
@@ -188,7 +212,7 @@ export default function JobClient({
   const completedFrameCount = job ? job.generatedFrames.filter(Boolean).length : 0;
   const completedClipCount = job ? job.generatedClips.filter(Boolean).length : 0;
   const anyFrameRunning =
-    (job?.steps.some((s) => s.kind === "image" && s.status === "running") ?? false) ||
+    (job ? hasActiveFrameRegeneration(job, DEFAULT_STALE_REGEN_MS) : false) ||
     localRegen.length > 0;
 
   const lightboxFrame =
@@ -283,7 +307,9 @@ export default function JobClient({
             <div className="review-grid">
               {job.generatedFrames.map((_, i) => {
                 const imageStep = job.steps.find((s) => s.kind === "image" && s.index === i);
-                const isServerRunning = imageStep?.status === "running";
+                const isServerRunning =
+                  imageStep?.status === "running" &&
+                  !isTimestampStale(imageStep.updatedAt, DEFAULT_STALE_REGEN_MS);
                 const isRegenerating = isServerRunning || localRegen.includes(i);
                 const isFailed = imageStep?.status === "failed" && !isRegenerating;
                 const isSelected = selectedIndex === i;

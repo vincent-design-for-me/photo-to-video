@@ -400,19 +400,57 @@ test("media MIME and extension helpers normalize filenames and types", () => {
   );
 });
 
-test("pollAsyncVideoTask fails fast on non-retryable HTTP status and succeeds after transient errors", async () => {
+test("pollAsyncVideoTask fails fast on non-retryable HTTP status and terminal failures even with timeout wording", async () => {
+  let badReqCalls = 0;
   await assert.rejects(
     () =>
       pollAsyncVideoTask(
         "test:poll",
         "t-400",
         async () => {
-          throw new ProviderHttpError("bad request", 400);
+          badReqCalls += 1;
+          throw new ProviderHttpError("bad request: upstream network timeout", 400);
         },
         { attempts: 5, intervalMs: 1, sleepImpl: async () => {} }
       ),
     /bad request/
   );
+  assert.equal(badReqCalls, 1);
+
+  let terminalCalls = 0;
+  await assert.rejects(
+    () =>
+      pollAsyncVideoTask(
+        "test:poll",
+        "t-failed-timeout",
+        async () => {
+          terminalCalls += 1;
+          return { status: "failed", error: "Generation timed out on worker" };
+        },
+        { attempts: 5, intervalMs: 1, sleepImpl: async () => {} }
+      ),
+    /Generation timed out/
+  );
+  assert.equal(terminalCalls, 1);
+
+  let sleepCalls = 0;
+  await assert.rejects(
+    () =>
+      pollAsyncVideoTask(
+        "test:poll",
+        "t-exhaust",
+        async () => ({ status: "processing" }),
+        {
+          attempts: 3,
+          intervalMs: 1,
+          sleepImpl: async () => {
+            sleepCalls += 1;
+          },
+        }
+      ),
+    /timed out after 3 polls/
+  );
+  assert.equal(sleepCalls, 2);
 
   let step = 0;
   const result = await pollAsyncVideoTask(

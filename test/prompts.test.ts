@@ -1,11 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DEFAULT_WORKFLOW_CONFIG } from "../lib/jobs/config";
+import { buildKlingMotionPrompt } from "../lib/jobs/workflow";
 import {
-  buildKlingMotionPrompt,
-  buildNanoBananaPrompt,
-} from "../lib/jobs/workflow";
-import { INTERIOR_STYLE_PROMPTS } from "../lib/prompts/interiorStyles";
+  INTERIOR_STYLE_PROMPTS,
+  buildImagePromptForStyle,
+} from "../lib/prompts/interiorStyles";
 
 test("default workflow uses fixed vertical social video settings", () => {
   assert.equal(DEFAULT_WORKFLOW_CONFIG.aspectRatio, "9:16");
@@ -37,7 +37,7 @@ test("selectable interior style prompts are available for image generation", () 
 });
 
 test("prompts include interior ad constraints and avoid unwanted artifacts", () => {
-  const imagePrompt = buildNanoBananaPrompt("modern-luxury");
+  const imagePrompt = buildImagePromptForStyle("modern-luxury");
   const motionPrompt = buildKlingMotionPrompt("soft dolly-in");
 
   assert.match(imagePrompt, /Analyze the uploaded interior image/i);
@@ -49,7 +49,7 @@ test("prompts include interior ad constraints and avoid unwanted artifacts", () 
 });
 
 test("image prompts ask the LLM to detect clutter and remove it from the rendering", () => {
-  const imagePrompt = buildNanoBananaPrompt("japandi");
+  const imagePrompt = buildImagePromptForStyle("japandi");
 
   assert.match(imagePrompt, /identify.*clutter/i);
   assert.match(imagePrompt, /Do NOT preserve clutter/i);
