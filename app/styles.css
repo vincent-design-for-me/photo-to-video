@@ -301,14 +301,6 @@ a {
 .ba-chip-left { left: 10px; }
 .ba-chip-right { right: 10px; }
 
-.clips-list {
-  display: grid;
-  gap: 28px;
-}
-
-.clip-item {
-  display: flex;
-
 .gallery-ba-slider {
   position: absolute;
   inset: 0;
@@ -318,6 +310,13 @@ a {
   height: 100%;
 }
 
+.clips-list {
+  display: grid;
+  gap: 28px;
+}
+
+.clip-item {
+  display: flex;
   flex-direction: column;
   gap: 10px;
 }

@@ -4,10 +4,29 @@ import { and, desc, eq } from "drizzle-orm";
 import { getDb, jobs, type AppDb, type JobRow, type NewJobRow } from "../db";
 import { DEFAULT_WORKFLOW_CONFIG } from "./config";
 import { nextTimestampAfter } from "./stale";
-import type { JobAsset, JobPatch, JobRepository, VideoJob } from "./types";
+import {
+  JobAlreadyExistsError,
+  type JobAsset,
+  type JobPatch,
+  type JobRepository,
+  type VideoJob,
+} from "./types";
 
 const TMP_DIR = "/tmp";
 const MAX_CAS_RETRIES = 6;
+
+function assertSafeJobId(jobId: string): void {
+  if (
+    !jobId ||
+    jobId === "." ||
+    jobId === ".." ||
+    jobId.includes("/") ||
+    jobId.includes("\\") ||
+    path.basename(jobId) !== jobId
+  ) {
+    throw new Error(`Invalid job id: ${jobId}`);
+  }
+}
 
 async function ensureJobDirsInRoot(rootDir: string): Promise<string> {
   await mkdir(path.join(rootDir, "source"), { recursive: true });
@@ -71,12 +90,13 @@ export function createD1JobRepository(resolveDb: () => AppDb = getDb): JobReposi
 
   return {
     async ensureJobDirs(jobId: string): Promise<string> {
+      assertSafeJobId(jobId);
       return ensureJobDirsInRoot(path.join(TMP_DIR, jobId));
     },
 
     getJob,
 
-    async writeJob(job: VideoJob): Promise<void> {
+    async insertJob(job: VideoJob): Promise<void> {
       const db = resolveDb();
       const values: NewJobRow = {
         id: job.id,
@@ -97,29 +117,16 @@ export function createD1JobRepository(resolveDb: () => AppDb = getDb): JobReposi
         steps: job.steps,
       };
 
-      await db
+      const inserted = await db
         .insert(jobs)
         .values(values)
-        .onConflictDoUpdate({
-          target: jobs.id,
-          set: {
-            userId: values.userId,
-            status: values.status,
-            updatedAt: values.updatedAt,
-            config: values.config,
-            sourceImages: values.sourceImages,
-            generatedFrames: values.generatedFrames,
-            frameJudgements: values.frameJudgements,
-            reviewDecisions: values.reviewDecisions,
-            framePrompts: values.framePrompts,
-            userEditRequests: values.userEditRequests,
-            generatedClips: values.generatedClips,
-            finalVideoPath: values.finalVideoPath,
-            error: values.error,
-            steps: values.steps,
-          },
-        })
-        .run();
+        .onConflictDoNothing({ target: jobs.id })
+        .returning({ id: jobs.id })
+        .all();
+
+      if (inserted.length === 0) {
+        throw new JobAlreadyExistsError(job.id);
+      }
     },
 
     async mutateJob(

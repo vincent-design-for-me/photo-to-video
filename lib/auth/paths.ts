@@ -20,7 +20,7 @@ export function canonicalizeAuthPath(pathname: string): string {
 }
 
 export function isPublicPath(pathname: string): boolean {
-  return PUBLIC_PATHS.has(canonicalizeAuthPath(pathname)) || pathname === "/auth/callback";
+  return PUBLIC_PATHS.has(canonicalizeAuthPath(pathname));
 }
 
 function isSafeRelativePath(candidate: string): boolean {
@@ -28,36 +28,42 @@ function isSafeRelativePath(candidate: string): boolean {
     candidate.startsWith("/") &&
     !candidate.startsWith("//") &&
     !candidate.includes("\\") &&
-    !/[\r\n]/.test(candidate)
+    !/[\x00-\x1f\x7f]/.test(candidate)
   );
 }
 
-/**
- * Validate and normalize an untrusted post-auth redirect target (`?next=...`).
- * Rejects external origins, protocol-relative URLs (`//evil.com`), and backslash tricks.
- */
-export function sanitizeNextPath(rawPath?: string | null): string {
+function resolveSafeNextPath(rawPath?: string | null): string | null {
   const trimmed = rawPath?.trim() ?? "";
   if (!trimmed || !isSafeRelativePath(trimmed)) {
-    return "/";
+    return null;
   }
 
   try {
     const parsed = new URL(trimmed, "http://localhost");
-    if (parsed.origin !== "http://localhost") {
-      return "/";
+    const normalizedPath = canonicalizeAuthPath(parsed.pathname);
+    if (
+      parsed.origin !== "http://localhost" ||
+      !normalizedPath.startsWith("/") ||
+      normalizedPath.startsWith("//")
+    ) {
+      return null;
     }
-    return `${canonicalizeAuthPath(parsed.pathname)}${parsed.search}${parsed.hash}`;
+    return `${normalizedPath}${parsed.search}${parsed.hash}`;
   } catch {
-    return "/";
+    return null;
   }
 }
 
-export function buildLoginHref(nextPath?: string): string {
-  const trimmed = nextPath?.trim() ?? "";
-  if (!trimmed || !isSafeRelativePath(trimmed)) {
-    return "/login";
-  }
+/**
+ * Validate and normalize an untrusted post-auth redirect target (`?next=...`).
+ * Rejects external origins, protocol-relative URLs (`//evil.com`), dot-segment
+ * normalization bypasses (`/.//evil.com`), control characters, and backslash tricks.
+ */
+export function sanitizeNextPath(rawPath?: string | null): string {
+  return resolveSafeNextPath(rawPath) ?? "/";
+}
 
-  return `/login?next=${encodeURIComponent(sanitizeNextPath(trimmed))}`;
+export function buildLoginHref(nextPath?: string): string {
+  const safeNext = resolveSafeNextPath(nextPath);
+  return safeNext ? `/login?next=${encodeURIComponent(safeNext)}` : "/login";
 }

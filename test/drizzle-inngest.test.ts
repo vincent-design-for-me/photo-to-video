@@ -16,6 +16,7 @@ import { rm } from "node:fs/promises";
 import { DEFAULT_WORKFLOW_CONFIG } from "../lib/jobs/config";
 import { createJobStore } from "../lib/jobs/store";
 import { createD1JobRepository, rowToJob } from "../lib/jobs/store.d1";
+import { JobAlreadyExistsError } from "../lib/jobs/types";
 
 /**
  * In-memory mock of Cloudflare D1 REST API (`/query` and `/raw`) backed by Node's
@@ -202,7 +203,13 @@ test("Drizzle ORM works end-to-end over D1HttpDatabase with JSON columns and CAS
 });
 
 test("unified job store runs full lifecycle over D1JobRepository with CAS mutations", async () => {
-  const { mockFetch } = await createSqliteBackedD1Fetch();
+  const { sqlite, mockFetch } = await createSqliteBackedD1Fetch();
+  sqlite.exec(`
+    INSERT INTO user (id, name, email, emailVerified, createdAt, updatedAt)
+    VALUES
+      ('owner-user-1', 'Owner', 'owner@example.com', 1, '2026-11-29T00:00:00.000Z', '2026-11-29T00:00:00.000Z'),
+      ('attacker-user-2', 'Other', 'other@example.com', 1, '2026-11-29T00:00:00.000Z', '2026-11-29T00:00:00.000Z');
+  `);
   const d1 = new D1HttpDatabase(
     { accountId: "acc", databaseId: "db", apiToken: "tok" },
     { fetchImpl: mockFetch }
@@ -221,12 +228,31 @@ test("unified job store runs full lifecycle over D1JobRepository with CAS mutati
       "japandi",
       "16:9",
       "720p",
-      ["brighter window", ""]
+      ["brighter window", ""],
+      "owner-user-1"
     );
     assert.equal(created.status, "queued");
     assert.equal(created.config.outputWidth, 1280);
     assert.equal(created.config.outputHeight, 720);
     assert.equal(created.steps.length, 7); // 2 prompt + 2 image + 2 video + 1 render
+
+    // Duplicate createJob with same ID must fail with JobAlreadyExistsError and keep original owner
+    await assert.rejects(
+      () =>
+        d1Store.createJob(
+          [{ name: "hijack.jpg", path: `${jobId}/source/hijack.jpg`, size: 100, type: "image/jpeg" }],
+          jobId,
+          "japandi",
+          "16:9",
+          "720p",
+          undefined,
+          "attacker-user-2"
+        ),
+      (err: unknown) => err instanceof JobAlreadyExistsError && err.jobId === jobId
+    );
+    const preserved = await d1Store.getJob(jobId);
+    assert.equal(preserved?.userId, "owner-user-1");
+    assert.equal(preserved?.sourceImages.length, 2);
 
     const claimed = await d1Store.claimJobExecution(jobId, { allowedStatuses: ["queued"] });
     assert.equal(claimed.claimed, true);

@@ -1,7 +1,7 @@
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { isPreviewFallbackAllowed } from "../config/env";
-import { fetchWithRetry } from "../http/fetchWithRetry";
+import { fetchWithRetry, sameOriginBearerHeaders } from "../http/fetchWithRetry";
 import { inferImageMimeType } from "../media/mime";
 import { buildGeminiGenerateContentUrl, extractGeminiInlineImageData, getImageGenerationConfig, readGeminiJsonResponse } from "./geminiCompat";
 import type { ImageGenerationConfig } from "./geminiCompat";
@@ -163,7 +163,7 @@ async function generateFrameOpenAIImages(
   const dlResponse = await fetchWithRetry(
     resultUrl,
     {
-      headers: { Authorization: `Bearer ${config.apiKey ?? ""}` }
+      headers: sameOriginBearerHeaders(resultUrl, baseUrl, config.apiKey ?? "")
     },
     {
       timeoutMs: 60_000,

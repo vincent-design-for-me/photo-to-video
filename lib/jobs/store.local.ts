@@ -2,9 +2,26 @@ import { mkdir, readdir, readFile, rename, stat, writeFile } from "node:fs/promi
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { nextTimestampAfter } from "./stale";
-import type { JobAsset, JobPatch, JobRepository, VideoJob } from "./types";
+import {
+  JobAlreadyExistsError,
+  type JobAsset,
+  type JobPatch,
+  type JobRepository,
+  type VideoJob,
+} from "./types";
 
 const DEFAULT_DATA_DIR = path.join(process.cwd(), ".data", "jobs");
+
+function isSafeJobId(jobId: string): boolean {
+  return (
+    jobId.length > 0 &&
+    jobId !== "." &&
+    jobId !== ".." &&
+    !jobId.includes("/") &&
+    !jobId.includes("\\") &&
+    path.basename(jobId) === jobId
+  );
+}
 
 /**
  * Local filesystem JSON persistence adapter for offline dev and tests.
@@ -15,17 +32,21 @@ export function createLocalJobRepository(dataDir = DEFAULT_DATA_DIR): JobReposit
 
   function withLocalJobLock<T>(jobId: string, fn: () => Promise<T>): Promise<T> {
     const prev = localLocks.get(jobId) ?? Promise.resolve();
-    const next = prev.catch(() => {}).then(fn);
-    const cleanup = next.finally(() => {
-      if (localLocks.get(jobId) === cleanup) {
-        localLocks.delete(jobId);
+    const next = prev.then(fn);
+    const cleanup = next.then(
+      () => {
+        if (localLocks.get(jobId) === cleanup) localLocks.delete(jobId);
+      },
+      () => {
+        if (localLocks.get(jobId) === cleanup) localLocks.delete(jobId);
       }
-    });
+    );
     localLocks.set(jobId, cleanup);
     return next;
   }
 
   async function getJob(jobId: string): Promise<VideoJob | null> {
+    if (!isSafeJobId(jobId)) return null;
     try {
       const content = await readFile(path.join(dataDir, jobId, "job.json"), "utf8");
       return JSON.parse(content) as VideoJob;
@@ -34,7 +55,7 @@ export function createLocalJobRepository(dataDir = DEFAULT_DATA_DIR): JobReposit
     }
   }
 
-  async function writeJob(job: VideoJob): Promise<void> {
+  async function writeJobFile(job: VideoJob): Promise<void> {
     await mkdir(job.rootDir, { recursive: true });
     const target = path.join(job.rootDir, "job.json");
     const tmp = `${target}.${randomUUID()}.tmp`;
@@ -44,6 +65,9 @@ export function createLocalJobRepository(dataDir = DEFAULT_DATA_DIR): JobReposit
 
   return {
     async ensureJobDirs(jobId: string): Promise<string> {
+      if (!isSafeJobId(jobId)) {
+        throw new Error(`Invalid job id: ${jobId}`);
+      }
       const rootDir = path.join(dataDir, jobId);
       await mkdir(path.join(rootDir, "source"), { recursive: true });
       await mkdir(path.join(rootDir, "generated"), { recursive: true });
@@ -53,12 +77,25 @@ export function createLocalJobRepository(dataDir = DEFAULT_DATA_DIR): JobReposit
     },
 
     getJob,
-    writeJob,
+
+    async insertJob(job: VideoJob): Promise<void> {
+      if (!isSafeJobId(job.id)) {
+        throw new Error(`Invalid job id: ${job.id}`);
+      }
+      return withLocalJobLock(job.id, async () => {
+        const existing = await getJob(job.id);
+        if (existing) {
+          throw new JobAlreadyExistsError(job.id);
+        }
+        await writeJobFile(job);
+      });
+    },
 
     async mutateJob(
       jobId: string,
       updater: (current: VideoJob) => JobPatch | null
     ): Promise<VideoJob | null> {
+      if (!isSafeJobId(jobId)) return null;
       return withLocalJobLock(jobId, async () => {
         const current = await getJob(jobId);
         if (!current) return null;
@@ -70,7 +107,7 @@ export function createLocalJobRepository(dataDir = DEFAULT_DATA_DIR): JobReposit
           ...patch,
           updatedAt: nextTimestampAfter(current.updatedAt),
         };
-        await writeJob(updated);
+        await writeJobFile(updated);
         return updated;
       });
     },

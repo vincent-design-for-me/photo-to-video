@@ -14,6 +14,7 @@ import {
   parsePositiveIntEnv,
 } from "../lib/config/env";
 import { extensionForImage, inferImageMimeType, inferVideoMimeType } from "../lib/media/mime";
+import { sameOriginBearerHeaders } from "../lib/http/fetchWithRetry";
 import { buildKlingAuthorization, createKlingJwt, describeKlingJwt } from "../lib/providers/klingAuth";
 import { buildKlingSkillRequestBody, fillKlingSkillTemplate } from "../lib/providers/klingSkill";
 import {
@@ -381,6 +382,22 @@ test("media MIME and extension helpers normalize filenames and types", () => {
   assert.equal(extensionForImage("living.png", "image/jpeg"), ".png");
   assert.equal(extensionForImage("upload", "image/webp"), ".webp");
   assert.equal(extensionForImage("bad.extensiontoolong", "image/heic"), ".heic");
+  assert.equal(extensionForImage("payload.html", "image/jpeg"), ".jpg");
+  assert.equal(extensionForImage("vector.svg", "image/png"), ".png");
+  assert.equal(extensionForImage("script.exe", "image/webp"), ".webp");
+
+  assert.deepEqual(
+    sameOriginBearerHeaders("https://api.example.com/v1/files/img.png", "https://api.example.com/v1", "secret"),
+    { Authorization: "Bearer secret" }
+  );
+  assert.deepEqual(
+    sameOriginBearerHeaders("https://s3.amazonaws.com/bucket/img.png?sig=1", "https://api.example.com/v1", "secret"),
+    {}
+  );
+  assert.deepEqual(
+    sameOriginBearerHeaders("not-a-url", "https://api.example.com/v1", "secret"),
+    {}
+  );
 });
 
 test("pollAsyncVideoTask fails fast on non-retryable HTTP status and succeeds after transient errors", async () => {

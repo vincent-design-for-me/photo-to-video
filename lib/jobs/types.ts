@@ -139,6 +139,16 @@ export type ClaimResult = {
   reason?: string;
 };
 
+export class JobAlreadyExistsError extends Error {
+  readonly jobId: string;
+
+  constructor(jobId: string) {
+    super(`Job ${jobId} already exists`);
+    this.name = "JobAlreadyExistsError";
+    this.jobId = jobId;
+  }
+}
+
 /**
  * Narrow persistence adapter implemented by Cloudflare D1 (`store.d1.ts`)
  * and local filesystem JSON storage (`store.local.ts`). All job construction
@@ -147,7 +157,7 @@ export type ClaimResult = {
 export type JobRepository = {
   ensureJobDirs(jobId: string): Promise<string>;
   getJob(jobId: string): Promise<VideoJob | null>;
-  writeJob(job: VideoJob): Promise<void>;
+  insertJob(job: VideoJob): Promise<void>;
   mutateJob(
     jobId: string,
     updater: (current: VideoJob) => JobPatch | null

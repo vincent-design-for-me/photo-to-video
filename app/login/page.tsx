@@ -22,9 +22,23 @@ export default function LoginPage() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    setNextPath(sanitizeNextPath(params.get("next")));
+    const resolvedNext = sanitizeNextPath(params.get("next"));
+    setNextPath(resolvedNext);
     setCallbackError(params.get("error") ?? "");
-  }, []);
+
+    let cancelled = false;
+    authClient
+      .getSession()
+      .then((res) => {
+        if (!cancelled && res.data?.user) {
+          router.replace(resolvedNext);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [router]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();

@@ -41,9 +41,11 @@ export function inferVideoMimeType(filePath: string): string {
   return ext === ".webm" ? "video/webm" : "video/mp4";
 }
 
+const SAFE_IMAGE_EXTENSIONS = new Set([".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"]);
+
 export function extensionForImage(name: string, mimeType: string): string {
   const fromName = extractExtension(name);
-  if (fromName && /^\.[a-z0-9]{1,5}$/.test(fromName)) return fromName;
+  if (fromName && SAFE_IMAGE_EXTENSIONS.has(fromName)) return fromName;
   const normalized = mimeType.trim().toLowerCase();
   if (normalized === "image/png") return ".png";
   if (normalized === "image/webp") return ".webp";

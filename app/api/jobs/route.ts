@@ -3,14 +3,14 @@ import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { isCloudMode } from "@/lib/cloudflare/config";
 import { MAX_JOB_IMAGES } from "@/lib/jobs/config";
-import { buildJobAsset, createJob, getJobsByUser } from "@/lib/jobs/store";
+import { buildJobAsset, createJob, getJob, getJobsByUser } from "@/lib/jobs/store";
 import { requireAuthenticatedUserId } from "@/lib/jobs/ownership";
 import {
   deleteFromStorage,
   storageKey,
   uploadBufferToStorage,
 } from "@/lib/jobs/storage";
-import { toPublicJob } from "@/lib/jobs/types";
+import { JobAlreadyExistsError, toPublicJob } from "@/lib/jobs/types";
 import {
   ALLOWED_UPLOAD_MIME_TYPES,
   MAX_UPLOAD_BYTES,
@@ -98,19 +98,39 @@ async function handleDirectUploadCreate(request: Request, userId: string | undef
   const expectedPrefix = `${jobId}/source/`;
 
   for (const [index, file] of files.entries()) {
+    if (typeof file.key !== "string" || !file.key.startsWith(expectedPrefix)) {
+      return new NextResponse(`Invalid storage key at index ${index}`, { status: 400 });
+    }
+    const relativeName = file.key.slice(expectedPrefix.length);
     if (
-      typeof file.key !== "string" ||
-      !file.key.startsWith(expectedPrefix) ||
-      file.key.includes("..")
+      !relativeName ||
+      relativeName === "." ||
+      relativeName === ".." ||
+      relativeName.includes("..") ||
+      relativeName.includes("/") ||
+      relativeName.includes("\\")
     ) {
       return new NextResponse(`Invalid storage key at index ${index}`, { status: 400 });
     }
     const name = typeof file.name === "string" && file.name.trim() ? file.name.trim() : path.basename(file.key);
-    const type = typeof file.type === "string" && file.type.trim() ? file.type.trim() : "image/jpeg";
-    const size = typeof file.size === "number" && Number.isFinite(file.size) && file.size >= 0 ? file.size : 0;
+    const type = (typeof file.type === "string" && file.type.trim() ? file.type.trim() : "image/jpeg").toLowerCase();
+    if (!ALLOWED_UPLOAD_MIME_TYPES.has(type)) {
+      return new NextResponse(`Unsupported image type "${type}" for ${name}`, { status: 400 });
+    }
+    const size =
+      typeof file.size === "number" && Number.isFinite(file.size) && file.size >= 0 ? file.size : 0;
+    if (size > MAX_UPLOAD_BYTES) {
+      return new NextResponse(`Image "${name}" exceeds the 25 MB per-file limit`, { status: 400 });
+    }
 
     keys.push(file.key);
     assets.push(await buildJobAsset(file.key, name, type, size));
+  }
+
+  // Reject duplicate job IDs up front before attempting creation or cleanup so an
+  // existing job (and its R2 objects) can never be overwritten or deleted by a caller.
+  if (await getJob(jobId)) {
+    return new NextResponse("Job already exists", { status: 409 });
   }
 
   const styleId = typeof body.styleId === "string" && body.styleId.length > 0 ? body.styleId : undefined;
@@ -132,6 +152,9 @@ async function handleDirectUploadCreate(request: Request, userId: string | undef
     );
     return NextResponse.json({ id: job.id, status: job.status });
   } catch (error) {
+    if (error instanceof JobAlreadyExistsError) {
+      return new NextResponse("Job already exists", { status: 409 });
+    }
     await deleteFromStorage(keys);
     const message = error instanceof Error ? error.message : "Failed to create job";
     return new NextResponse(`Job creation failed: ${message}`, { status: 500 });

@@ -1,7 +1,7 @@
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { parseBooleanEnv, type EnvRecord } from "../config/env";
-import { fetchWithRetry } from "../http/fetchWithRetry";
+import { fetchWithRetry, sameOriginBearerHeaders } from "../http/fetchWithRetry";
 import { readImageAsDataUri } from "../media/files";
 import {
   ProviderHttpError,
@@ -259,18 +259,7 @@ export function getNovartDownloadHeaders(
 ): Record<string, string> {
   const config = getNovartVideoConfig(env);
   if (!config) return {};
-
-  try {
-    const targetOrigin = new URL(videoUrl).origin;
-    const apiOrigin = new URL(config.baseUrl).origin;
-    if (targetOrigin === apiOrigin) {
-      return { Authorization: `Bearer ${config.apiKey}` };
-    }
-  } catch {
-    return {};
-  }
-
-  return {};
+  return sameOriginBearerHeaders(videoUrl, config.baseUrl, config.apiKey);
 }
 
 export async function submitNovartVideoTask(

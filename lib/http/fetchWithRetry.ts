@@ -114,3 +114,25 @@ export async function fetchWithRetry(
 
   throw lastError instanceof Error ? lastError : new Error(`[${label}] request failed after ${maxAttempts} attempts`);
 }
+
+/**
+ * Attach a Bearer Authorization header only when `targetUrl` shares the exact
+ * origin (scheme + host + port) of `apiBaseUrl`. External presigned object-storage
+ * URLs (S3/OSS/R2) both reject extra Authorization headers and must never receive
+ * upstream provider API keys.
+ */
+export function sameOriginBearerHeaders(
+  targetUrl: string,
+  apiBaseUrl: string,
+  apiKey: string
+): Record<string, string> {
+  if (!apiKey) return {};
+  try {
+    if (new URL(targetUrl).origin === new URL(apiBaseUrl).origin) {
+      return { Authorization: `Bearer ${apiKey}` };
+    }
+  } catch {
+    return {};
+  }
+  return {};
+}

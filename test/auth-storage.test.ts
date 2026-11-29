@@ -10,7 +10,9 @@ import { D1HttpDatabase, normalizeD1Param } from "../lib/cloudflare/d1";
 import { parseByteRange, serveJobMediaResponse } from "../lib/http/mediaResponse";
 import { getStorageObjectKeyForPublicAsset, getStorageObjectKeyForWorkflowFile } from "../lib/jobs/publicAsset";
 import { DEFAULT_WORKFLOW_CONFIG } from "../lib/jobs/config";
-import { toJobDetailPayload, toPublicJob, type VideoJob } from "../lib/jobs/types";
+import { createJobStore } from "../lib/jobs/store";
+import { createLocalJobRepository } from "../lib/jobs/store.local";
+import { JobAlreadyExistsError, toJobDetailPayload, toPublicJob, type VideoJob } from "../lib/jobs/types";
 
 test("canonicalizeAuthPath normalizes legacy auth routes", () => {
   assert.equal(canonicalizeAuthPath("/auth/login"), "/login");
@@ -32,6 +34,10 @@ test("buildLoginHref preserves a safe next path and rejects open-redirect target
   assert.equal(buildLoginHref("/jobs/123"), "/login?next=%2Fjobs%2F123");
   assert.equal(buildLoginHref("https://example.com/elsewhere"), "/login");
   assert.equal(buildLoginHref("//evil.com/phish"), "/login");
+  assert.equal(buildLoginHref("/.//evil.com"), "/login");
+  assert.equal(buildLoginHref("/..//evil.com"), "/login");
+  assert.equal(buildLoginHref("/a/..//evil.com"), "/login");
+  assert.equal(buildLoginHref("/\t/evil.com"), "/login");
   assert.equal(buildLoginHref("/\\evil.com"), "/login");
   assert.equal(buildLoginHref(""), "/login");
 });
@@ -40,6 +46,10 @@ test("sanitizeNextPath blocks external and protocol-relative redirects while pre
   assert.equal(sanitizeNextPath("/jobs/123?tab=review"), "/jobs/123?tab=review");
   assert.equal(sanitizeNextPath("/auth/login"), "/login");
   assert.equal(sanitizeNextPath("//evil.com"), "/");
+  assert.equal(sanitizeNextPath("/.//evil.com"), "/");
+  assert.equal(sanitizeNextPath("/..//evil.com"), "/");
+  assert.equal(sanitizeNextPath("/a/..//evil.com"), "/");
+  assert.equal(sanitizeNextPath("/\t/evil.com"), "/");
   assert.equal(sanitizeNextPath("https://evil.com/path"), "/");
   assert.equal(sanitizeNextPath("/\\evil.com"), "/");
   assert.equal(sanitizeNextPath("javascript:alert(1)"), "/");
@@ -239,6 +249,49 @@ test("serveJobMediaResponse serves local files, returns 404 on missing files, an
     });
     assert.equal(invalid.status, 416);
     assert.equal(invalid.headers.get("content-range"), "bytes */16");
+  } finally {
+    await rm(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("local job repository blocks path traversal IDs and duplicate job overwrites", async () => {
+  const tmpDir = await mkdtemp(path.join(os.tmpdir(), "p2v-local-repo-test-"));
+  const repo = createLocalJobRepository(tmpDir);
+  const store = createJobStore(() => repo);
+
+  try {
+    assert.equal(await repo.getJob("../outside"), null);
+    assert.equal(await repo.getJob("nested/id"), null);
+    assert.equal(await repo.getJob(".."), null);
+    await assert.rejects(() => repo.ensureJobDirs("../escape"), /invalid job id/i);
+    await assert.rejects(() => repo.ensureJobDirs("a/b"), /invalid job id/i);
+
+    await store.createJob(
+      [{ name: "a.jpg", path: "a.jpg", size: 10, type: "image/jpeg" }],
+      "job-safe-1",
+      "japandi",
+      "9:16",
+      "1080p",
+      undefined,
+      "user-owner"
+    );
+
+    await assert.rejects(
+      () =>
+        store.createJob(
+          [{ name: "b.jpg", path: "b.jpg", size: 10, type: "image/jpeg" }],
+          "job-safe-1",
+          "japandi",
+          "9:16",
+          "1080p",
+          undefined,
+          "user-attacker"
+        ),
+      (err: unknown) => err instanceof JobAlreadyExistsError && err.jobId === "job-safe-1"
+    );
+
+    const saved = await store.getJob("job-safe-1");
+    assert.equal(saved?.userId, "user-owner");
   } finally {
     await rm(tmpDir, { recursive: true, force: true });
   }

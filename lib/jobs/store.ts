@@ -42,10 +42,6 @@ export function createJobStore(resolveRepo: () => JobRepository) {
     return resolveRepo().getJob(jobId);
   }
 
-  async function writeJob(job: VideoJob): Promise<void> {
-    return resolveRepo().writeJob(job);
-  }
-
   async function mutateJob(
     jobId: string,
     updater: (current: VideoJob) => JobPatch | null
@@ -140,7 +136,7 @@ export function createJobStore(resolveRepo: () => JobRepository) {
       ],
     };
 
-    await writeJob(job);
+    await resolveRepo().insertJob(job);
     return job;
   }
 
@@ -287,7 +283,6 @@ export function createJobStore(resolveRepo: () => JobRepository) {
     ensureJobDirs,
     createJob,
     getJob,
-    writeJob,
     mutateJob,
     claimJobExecution,
     claimFrameRegeneration,
@@ -304,7 +299,6 @@ const defaultStore = createJobStore(() =>
 export const ensureJobDirs = defaultStore.ensureJobDirs;
 export const createJob = defaultStore.createJob;
 export const getJob = defaultStore.getJob;
-export const writeJob = defaultStore.writeJob;
 export const mutateJob = defaultStore.mutateJob;
 export const claimJobExecution = defaultStore.claimJobExecution;
 export const claimFrameRegeneration = defaultStore.claimFrameRegeneration;
