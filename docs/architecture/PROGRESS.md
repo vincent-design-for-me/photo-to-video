@@ -96,9 +96,51 @@
 - **Verification**: `npm run typecheck`, `npm run lint:css`, `npm test` (66/66), `npm run build`.
 
 ### Batch 9 — Repo Hygiene, Documentation Alignment & Enforceable AST Architecture Guardrails
-- **Status**: Done
+- **Status**: Done (`c0e9d8e`)
 - **Changes**:
   - Removed legacy `supabase/` directory (6 files) and tracked build/OS/script-temp junk (`.DS_Store` x3, `tsconfig.tsbuildinfo`, `work/*`, `test-output.mp4`), adding `work/` and `test-output.mp4` to `.gitignore`.
   - Rewrote stale `README.md` to accurately reflect Cloudflare D1/R2, Drizzle ORM, Better Auth, Inngest, Novart/Kling/Gemini, and `npm run verify`; updated `CLAUDE.md`.
-  - Built TypeScript AST architecture enforcer `scripts/check-architecture.ts` (`npm run check:arch`) and integrated into `test/architecture.test.ts` + `npm run verify`, enforcing 10 invariants (0 cycles, pure leaf types, layer direction, Edge-runtime safety, browser-safe lib primitives, `@/` imports in `app/`, centralized env config SSOT, 0 Supabase residue, 0 orphan modules, 0 duplicate helpers).
+  - Built TypeScript AST architecture enforcer `scripts/check-architecture.ts` (`npm run check:arch`) and integrated into `test/architecture.test.ts` + `npm run verify`.
 - **Verification**: `npm run verify` (`typecheck` + `lint:css` + `check:arch` 0 violations + 67/67 tests).
+
+### Batch 10 — Round-2 Independent Review & Security / Data Integrity Hardening
+- **Status**: Done (`a48883c`)
+- **Changes**:
+  - Replaced unsafe `writeJob` (`onConflictDoUpdate`) with atomic `insertJob` + typed `JobAlreadyExistsError`, and added duplicate-ID `409 Conflict` handling + flat-key, MIME, and 25 MB size validation in `POST /api/jobs` (`handleDirectUploadCreate`) so an existing job and its R2 objects cannot be overwritten or deleted.
+  - Guarded both local and D1 job repositories against path traversal `jobId`s; eliminated unhandled rejection in `store.local.ts` `withLocalJobLock` cleanup.
+  - Restricted `extensionForImage()` to an explicit safe image extension allowlist and extracted `sameOriginBearerHeaders()` in `lib/http/fetchWithRetry.ts` (preventing API key leakage / presigned-URL rejection in `nanoBanana.ts` and deduplicating `novartVideo.ts`).
+  - Closed dot-segment open-redirect bypasses (`/.//evil.com`, `/..//evil.com`, control chars) in `lib/auth/paths.ts` and removed the unverified cookie-presence bounce from `/login`/`/signup` in `lib/auth/middleware.ts` (replacing with verified `authClient.getSession()` check so expired cookies never loop after a 401 redirect).
+  - Fixed misplaced `.gallery-ba-slider` CSS rule accidentally nested inside `.clip-item` in `app/styles.css` (caught by adversarial diff review).
+- **Verification**: `npm run verify` (`typecheck` + `lint:css` + `check:arch` 0 violations + 68/68 tests).
+
+### Batch 11 — Pipeline State Machine, Streaming, Provider & Client Reliability
+- **Status**: Done (`e53c028`)
+- **Changes**:
+  - Added canonical `failJobStep()` in `lib/jobs/store.ts`; deduplicated 3 frame-regen failure handlers, marked `render-0` `"failed"` on FFmpeg/upload error, and marked `video` steps `"failed"` on Inngest poll failures/timeouts.
+  - Batched `judge-frame-*` in `lib/inngest/functions.ts` via `getPipelineConcurrencyConfig().judge`; protected `/approve` from stranding `"running"` jobs on review-decision write failures; fixed `ensureJobRunning` stale snapshot return.
+  - Fixed `pollAsyncVideoTask` so terminal `"failed"` statuses and non-retryable 4xx `ProviderHttpError`s fail fast even when messages contain `"timeout"`/`"network"`, and eliminated trailing sleep after the final poll attempt.
+  - Switched `lib/http/mediaResponse.ts` to Node `Readable.toWeb()` streaming with backpressure, forwarded `Cache-Control` on R2 redirects, added `cacheControl: "no-store"` on `/download`, and added strict `parseIndexParam()` across all `[index]` routes.
+  - Fixed `formatErrorMessage()` fallback semantics and adopted it across API routes, providers, FFmpeg, and client hooks; defaulted `judgeFrame` to `getJudgeThreshold()`; pruned dead wrappers/props/CSS (`buildNanoBananaPrompt`, `downloadNovartVideo`, `AuthShell.mode`, unused landingData/CSS); isolated `pipeline-stability.test.ts` in `os.tmpdir()`.
+  - Fixed client edge cases in `JobClient.tsx` (stale regen alignment, 401 redirect, regen/approve catch), `useUploadJob.ts` (MIME/size validation, ratio preservation), `WorkspaceRail.tsx`, `AuthenticatedHome.tsx`, `BeforeAfterSlider.tsx` (window listener unmount cleanup), and `LibraryClient.tsx` (clipboard catch, timer/overflow cleanup).
+- **Verification**: `npm run verify` (`typecheck` + `lint:css` + `check:arch` 0 violations + 69/69 tests).
+
+### Batch 12 — Transitive AST Guardrail Hardening, Docs Sync & Final Verification
+- **Status**: Done
+- **Changes**:
+  - Upgraded `scripts/check-architecture.ts` to 11 AST-verified rules: transitive `edge-runtime-safety` and transitive `client-bundle-safety` (automatically discovering all `"use client"` roots and checking against Node `builtinModules` + server-only modules), `store-boundary` (`app/` cannot bypass `lib/jobs/store.ts`), non-test `no-orphan-modules`, AST-based `env-config-ssot` (property, bracket, and destructured reads), and AST-based `no-duplicate-helper` covering both legacy and canonical helper names.
+  - Added positive violation-detection test in `test/architecture.test.ts` proving the checker catches real regressions.
+  - Synced `docs/architecture/{OVERVIEW,BACKLOG,ADR,PROGRESS}.md` with final metrics and Pending Confirmation items.
+
+---
+
+## Final Metrics (`refactor/architecture-governance`)
+- **Tests**: **70 passing / 0 failing** (`npm test`) — up from 54 baseline (+16 tests covering D1/local stores, security, media streaming, polling, architecture invariants)
+- **Typecheck**: `npm run typecheck` — **0 errors**
+- **Stylelint (`*.module.css`)**: `npm run lint:css` — **0 errors**
+- **Architecture Enforcer (`npm run check:arch`)**: **11 AST rules, 0 violations**
+- **Circular Dependencies**: **0** (down from 9)
+- **Deep Relative Imports (`../../`) in `app/`**: **0** (down from 12 files / 38 statements)
+- **Global CSS (`app/styles.css`)**: **1,787 lines** (down from 4,433 lines — **-2,646 dead lines removed**)
+- **Orphaned Modules**: **0** (down from 3 dead components + dead exports)
+- **Legacy Residue**: `supabase/` removed, tracked `.DS_Store`/`tsconfig.tsbuildinfo`/`work/*`/`test-output.mp4` removed, `README.md` & `CLAUDE.md` synced
+- **Next.js Production Build (`npm run build`)**: Passing cleanly
