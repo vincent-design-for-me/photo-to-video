@@ -47,22 +47,7 @@ export const STYLE_CARDS: StyleCardOption[] = INTERIOR_STYLE_PROMPTS.map((s) => 
   previewImage: STYLE_PREVIEW_IMAGES[s.id] ?? "/gallery/Japandi.png",
 }));
 
-export const STYLE_OPTIONS = INTERIOR_STYLE_PROMPTS.map((s) => ({
-  value: s.id,
-  label: s.name,
-}));
-
 export const ACCEPTED_TYPES = BROWSER_ACCEPTED_IMAGE_TYPES;
-
-const COUNT_WORDS = [
-  "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
-  "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty",
-];
-
-export function photoCountLabel(n: number): string {
-  const word = n <= 20 ? COUNT_WORDS[n] : String(n);
-  return `${word} ${n === 1 ? "photo" : "photos"}`;
-}
 
 export function estimateVideoMinutes(photoCount: number, resolution: string): string {
   if (photoCount <= 0) return "0 min";

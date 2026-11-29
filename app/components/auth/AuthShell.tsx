@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { AiBeautifyIcon } from "@hugeicons-pro/core-stroke-rounded";
+import { BrandMark } from "@/app/components/BrandMark";
 import { Icon } from "@/app/components/Icon";
 import styles from "./AuthShell.module.css";
 
@@ -18,17 +19,6 @@ type AuthShellProps = {
   visualCaption: string;
   children: ReactNode;
 };
-
-function BrandMark() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path
-        d="M12 2.5C12.8 7.5 16.5 11.2 21.5 12C16.5 12.8 12.8 16.5 12 21.5C11.2 16.5 7.5 12.8 2.5 12C7.5 11.2 11.2 7.5 12 2.5Z"
-        fill="currentColor"
-      />
-    </svg>
-  );
-}
 
 export function AuthShell({
   titleLine1,
@@ -53,7 +43,7 @@ export function AuthShell({
             <div className={styles["visual-top"]}>
               <Link href="/" className={styles["brand-pill"]}>
                 <span className={styles["brand-pill-mark"]} aria-hidden="true">
-                  <BrandMark />
+                  <BrandMark size={16} />
                 </span>
                 <span>Photo to Video</span>
               </Link>

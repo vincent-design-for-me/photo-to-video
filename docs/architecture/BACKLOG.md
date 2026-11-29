@@ -19,11 +19,11 @@
 | DUP-11 | Video provider polling loop, downloader, JSON path lookup & types | `kling.ts`, `klingSkill.ts`, `novartVideo.ts` (3 polling loops, 3 downloaders, 3 type sets, 2 `findString` copies) | `lib/providers/videoCommon.ts` (`pollAsyncVideoTask`, `downloadRemoteVideo`, `findString`, shared types) | Done (Batch 5) |
 | DUP-12 | Workflow image/video phase execution | `runImagePhase` vs `processSingleImageFrame` and `runVideoPhase` vs `submitClipGenerationStep`/`finalizeClipDownloadStep`/`finalizeVideoRenderStep` in `lib/jobs/workflow.ts`, plus `scripts/resume-job.ts` | Single step primitives composed by phase runners; `resume-job.ts` delegates to `runImagePhase`/`runVideoPhase` | Done (Batch 6) |
 | DUP-13 | API R2-or-local media response + Range streaming | 5 routes under `app/api/jobs/[id]/` (`assets`, `clips`, `download`, `frames`, `sources`) | `lib/http/mediaResponse.ts` | Done (Batch 7) |
-| DUP-14 | Before/After image slider | Inline `BeforeAfterSlider` in `JobClient.tsx` vs `GallerySlider.tsx` | `app/components/BeforeAfterSlider.tsx` | Planned (Batch 8) |
-| DUP-15 | BrandMark SVG | Inline in `AuthShell.tsx` and `LandingPage.tsx` | `app/components/BrandMark.tsx` | Planned (Batch 8) |
-| DUP-16 | MouseParticles cursor effect | Orphaned `app/components/home/MouseParticles.tsx` vs inline `useEffect` in `JobClient.tsx` | `app/components/MouseParticles.tsx` used by `JobClient.tsx` | Planned (Batch 8) |
-| DUP-17 | Past-uploads reuse popover | Duplicated twice in `WorkspaceRail.tsx` (empty vs filled state) | Single `ReuseAssetsPopover` component in `WorkspaceRail.tsx` | Planned (Batch 8) |
-| DUP-18 | Dead components & CSS | `UploadCard.tsx`, `ControlRow.tsx`, `STYLE_OPTIONS`, `photoCountLabel`, ~2,200 lines of dead rules in `app/styles.css` | Delete dead components, dead exports, and AST-verified dead CSS sections | Planned (Batch 8) |
+| DUP-14 | Before/After image slider | Inline `BeforeAfterSlider` in `JobClient.tsx` vs `GallerySlider.tsx` | `app/components/BeforeAfterSlider.tsx` | Done (Batch 8) |
+| DUP-15 | BrandMark SVG | Inline in `AuthShell.tsx` and `LandingPage.tsx` | `app/components/BrandMark.tsx` | Done (Batch 8) |
+| DUP-16 | MouseParticles cursor effect | Orphaned `app/components/home/MouseParticles.tsx` vs inline `useEffect` in `JobClient.tsx` | `app/components/MouseParticles.tsx` used by `JobClient.tsx` | Done (Batch 8) |
+| DUP-17 | Past-uploads reuse popover | Duplicated twice in `WorkspaceRail.tsx` (empty vs filled state) | Single `ReuseAssetsPopover` component in `WorkspaceRail.tsx` | Done (Batch 8) |
+| DUP-18 | Dead components & CSS | `UploadCard.tsx`, `ControlRow.tsx`, `STYLE_OPTIONS`, `photoCountLabel`, ~2,642 lines of dead rules in `app/styles.css` | Deleted dead components, dead exports, and AST-verified dead CSS sections | Done (Batch 8) |
 
 ---
 
@@ -39,7 +39,7 @@
 | 5 | Video provider unification (`videoCommon.ts`, single `pollAsyncVideoTask`, single `downloadRemoteVideo`, shared types & JSON-path helpers) | P0 | High | Done |
 | 6 | Workflow deduplication (`lib/jobs/workflow.ts` single step composition, fix prompt-failure step bug, delete dead `runWorkflow`, modernize `scripts/resume-job.ts`) | P0 | High | Done |
 | 7 | API media response consolidation (`lib/http/mediaResponse.ts` with ENOENT 404 + validated Range), unified upload validation, `@/` import normalization | P1 | Medium | Done |
-| 8 | UI consolidation (`BeforeAfterSlider`, `BrandMark`, `MouseParticles`, `ReuseAssetsPopover`), `JobClient` hook extraction, ObjectURL/timer leak fixes, delete dead components & AST-verified dead CSS in `app/styles.css` | P1 | High | Pending |
+| 8 | UI consolidation (`BeforeAfterSlider`, `BrandMark`, `MouseParticles`, `ReuseAssetsPopover`), ObjectURL/timer leak fixes, delete dead components & AST-verified dead CSS in `app/styles.css` | P1 | High | Done |
 | 9 | Repo hygiene (`supabase/`, tracked `.DS_Store`/`work/`/`test-output.mp4`/`tsconfig.tsbuildinfo`, `README.md`), AST architecture guardrail (`scripts/check-architecture.ts` + `test/architecture.test.ts`), `npm run verify` | P0 | Medium | Pending |
 
 ---
@@ -51,7 +51,7 @@ These items are intentionally NOT changed autonomously because they involve bran
 1. **Brand Color Palette Alignment (`DESIGN.md` vs `:root` in `app/styles.css`)**:
    - Already noted in `docs/STYLING.md`. Live `:root` uses teal (`--accent: #1c806e`), whereas `DESIGN.md` defines the ElevenLabs monochrome ink palette (`#292524` / `#0c0a09`). Requires human decision: update `DESIGN.md` to match live teal brand, or re-skin the app to `DESIGN.md`.
 2. **Forgot-Password & Reset-Password Visual Alignment**:
-   - `app/login/page.tsx` and `app/signup/page.tsx` use the redesigned split `AuthShell` (`AuthShell.module.css`), while `app/forgot-password/page.tsx` and `app/reset-password/page.tsx` still render the legacy centered `.auth-page` / `.auth-card` UI. Migrating them to `AuthShell` changes visible UI layout and requires product confirmation.
+   - `app/login/page.tsx` and `app/signup/page.tsx` use the redesigned split `AuthShell` (`AuthShell.module.css`), while `app/forgot-password/page.tsx` and `app/reset-password/page.tsx` still reference legacy `.auth-page` / `.auth-card` / `.auth-form` classes (whose CSS rules were already removed in an earlier migration, leaving those two pages mostly unstyled). Migrating them to `AuthShell` changes visible UI layout and requires product confirmation.
 3. **Root Sample Media & Data Files**:
    - Large binary/data files tracked at repo root with zero code references: `0_Cosmic_Doorway_3840x2160.mp4` (31 MB), `0_Smoke_Reflection_3840x2160.mp4` (16 MB), `kling_20260418_作品_16_9_cinem_2516_0.mp4` (14 MB), and `pg_listings.json` (60 KB). Left untouched until user confirms whether they can be deleted or moved out of Git history.
 4. **Historical Deployment & Design Docs**:

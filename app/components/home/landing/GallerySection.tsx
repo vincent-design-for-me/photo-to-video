@@ -3,8 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Cancel01Icon, Cursor01Icon } from "@hugeicons-pro/core-stroke-rounded";
+import { BeforeAfterSlider } from "@/app/components/BeforeAfterSlider";
 import { Icon } from "@/app/components/Icon";
-import { GallerySlider } from "./GallerySlider";
 import { BEFORE_AFTER_PAIRS, GALLERY_COLUMNS, type GalleryTile } from "./landingData";
 import styles from "./LandingPage.module.css";
 
@@ -189,10 +189,13 @@ export function GallerySection() {
             </div>
             <div className={styles["compare-slider-wrap"]}>
               {activeTile.before ? (
-                <GallerySlider
+                <BeforeAfterSlider
                   beforeSrc={activeTile.before}
                   afterSrc={activeTile.img}
-                  label={activeTile.label}
+                  beforeAlt={`${activeTile.label} before`}
+                  afterAlt={`${activeTile.label} after`}
+                  className="gallery-ba-slider"
+                  iconSize={16}
                 />
               ) : (
                 <>

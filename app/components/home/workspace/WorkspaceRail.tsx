@@ -36,6 +36,66 @@ type WorkspaceRailProps = {
   reusableAssets: ReusableAsset[];
 };
 
+function ReuseAssetsPopover({
+  open,
+  onOpenChange,
+  reusableAssets,
+  importingUrl,
+  onSelectAsset,
+  triggerClassName,
+  iconSize,
+  side,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  reusableAssets: ReusableAsset[];
+  importingUrl: string | null;
+  onSelectAsset: (url: string, name: string) => Promise<void>;
+  triggerClassName: string;
+  iconSize: number;
+  side?: "right" | "bottom" | "top" | "left";
+}) {
+  return (
+    <Popover.Root open={open} onOpenChange={onOpenChange}>
+      <Popover.Trigger asChild>
+        <button type="button" className={triggerClassName}>
+          <Icon icon={Album02Icon} size={iconSize} />
+          Past uploads
+        </button>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content className={styles["popover-content"]} side={side} sideOffset={8} align="start">
+          <div className={styles["popover-head"]}>
+            <p className={styles["popover-title"]}>Reuse from past projects</p>
+            <Popover.Close asChild>
+              <button type="button" className={styles["popover-close"]} aria-label="Close">
+                <Icon icon={Cancel01Icon} size={14} />
+              </button>
+            </Popover.Close>
+          </div>
+          <div className={styles["reuse-grid"]}>
+            {reusableAssets.map((asset) => (
+              <button
+                key={asset.id}
+                type="button"
+                className={styles["reuse-item"]}
+                title={`${asset.jobStyle} · ${asset.name}`}
+                disabled={importingUrl === asset.url}
+                onClick={async () => {
+                  await onSelectAsset(asset.url, asset.name);
+                  onOpenChange(false);
+                }}
+              >
+                <img src={asset.url} alt={asset.name} className={styles["thumb-img"]} />
+              </button>
+            ))}
+          </div>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
 export function WorkspaceRail({
   job,
   pickingStyle,
@@ -132,43 +192,15 @@ export function WorkspaceRail({
                     Browse files
                   </button>
                   {reusableAssets.length > 0 && (
-                    <Popover.Root open={reuseOpen} onOpenChange={setReuseOpen}>
-                      <Popover.Trigger asChild>
-                        <button type="button" className={styles["secondary-pill"]}>
-                          <Icon icon={Album02Icon} size={13} />
-                          Past uploads
-                        </button>
-                      </Popover.Trigger>
-                      <Popover.Portal>
-                        <Popover.Content className={styles["popover-content"]} sideOffset={8} align="start">
-                          <div className={styles["popover-head"]}>
-                            <p className={styles["popover-title"]}>Reuse from past projects</p>
-                            <Popover.Close asChild>
-                              <button type="button" className={styles["popover-close"]} aria-label="Close">
-                                <Icon icon={Cancel01Icon} size={14} />
-                              </button>
-                            </Popover.Close>
-                          </div>
-                          <div className={styles["reuse-grid"]}>
-                            {reusableAssets.map((asset) => (
-                              <button
-                                key={asset.id}
-                                type="button"
-                                className={styles["reuse-item"]}
-                                title={`${asset.jobStyle} · ${asset.name}`}
-                                disabled={importingUrl === asset.url}
-                                onClick={async () => {
-                                  await addFileFromUrl(asset.url, asset.name);
-                                  setReuseOpen(false);
-                                }}
-                              >
-                                <img src={asset.url} alt={asset.name} className={styles["thumb-img"]} />
-                              </button>
-                            ))}
-                          </div>
-                        </Popover.Content>
-                      </Popover.Portal>
-                    </Popover.Root>
+                    <ReuseAssetsPopover
+                      open={reuseOpen}
+                      onOpenChange={setReuseOpen}
+                      reusableAssets={reusableAssets}
+                      importingUrl={importingUrl}
+                      onSelectAsset={addFileFromUrl}
+                      triggerClassName={styles["secondary-pill"]}
+                      iconSize={13}
+                    />
                   )}
                 </div>
               </div>
@@ -265,43 +297,16 @@ export function WorkspaceRail({
                 <div className={styles["thumb-footer"]}>
                   <span className={styles["thumb-hint"]}>Drag more photos here</span>
                   {reusableAssets.length > 0 && files.length < MAX_PHOTOS && (
-                    <Popover.Root open={reuseOpen} onOpenChange={setReuseOpen}>
-                      <Popover.Trigger asChild>
-                        <button type="button" className={styles["reuse-link"]}>
-                          <Icon icon={Album02Icon} size={12} />
-                          Past uploads
-                        </button>
-                      </Popover.Trigger>
-                      <Popover.Portal>
-                        <Popover.Content className={styles["popover-content"]} side="right" sideOffset={8} align="start">
-                          <div className={styles["popover-head"]}>
-                            <p className={styles["popover-title"]}>Reuse from past projects</p>
-                            <Popover.Close asChild>
-                              <button type="button" className={styles["popover-close"]} aria-label="Close">
-                                <Icon icon={Cancel01Icon} size={14} />
-                              </button>
-                            </Popover.Close>
-                          </div>
-                          <div className={styles["reuse-grid"]}>
-                            {reusableAssets.map((asset) => (
-                              <button
-                                key={asset.id}
-                                type="button"
-                                className={styles["reuse-item"]}
-                                title={`${asset.jobStyle} · ${asset.name}`}
-                                disabled={importingUrl === asset.url}
-                                onClick={async () => {
-                                  await addFileFromUrl(asset.url, asset.name);
-                                  setReuseOpen(false);
-                                }}
-                              >
-                                <img src={asset.url} alt={asset.name} className={styles["thumb-img"]} />
-                              </button>
-                            ))}
-                          </div>
-                        </Popover.Content>
-                      </Popover.Portal>
-                    </Popover.Root>
+                    <ReuseAssetsPopover
+                      open={reuseOpen}
+                      onOpenChange={setReuseOpen}
+                      reusableAssets={reusableAssets}
+                      importingUrl={importingUrl}
+                      onSelectAsset={addFileFromUrl}
+                      triggerClassName={styles["reuse-link"]}
+                      iconSize={12}
+                      side="right"
+                    />
                   )}
                 </div>
               </>

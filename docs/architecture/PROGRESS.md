@@ -77,10 +77,20 @@
 - **Verification**: `npm run typecheck`, `npm test` (64/64).
 
 ### Batch 7 — API Media Response Unification & `@/` Import Normalization
-- **Status**: Done
+- **Status**: Done (`39f550d`)
 - **Changes**:
   - Created `lib/http/mediaResponse.ts` (`parseByteRange`, `serveJobMediaResponse`) unifying R2 signed redirect, ENOENT -> 404 handling, and RFC-validated byte-range streaming with 416 responses.
   - Refactored all 5 media routes (`assets`, `clips`, `download`, `frames`, `sources`) to delegate to `serveJobMediaResponse` + `inferImageMimeType`/`inferVideoMimeType`.
   - Aligned multipart upload validation in `app/api/jobs/route.ts` with `ALLOWED_UPLOAD_MIME_TYPES` & `MAX_UPLOAD_BYTES`.
   - Eliminated all 12 deep relative import files (`../../../...`) across `app/api/` in favor of `@/`.
 - **Verification**: `npm run typecheck`, `npm test` (66/66), 0 `../../` imports in `app/`.
+
+### Batch 8 — UI Component Consolidation, Leak Fixes & Dead CSS Removal
+- **Status**: Done
+- **Changes**:
+  - Created canonical `app/components/BeforeAfterSlider.tsx` (replacing `GallerySlider.tsx` + inline copy in `JobClient.tsx`), `app/components/BrandMark.tsx` (replacing duplicates in `AuthShell.tsx` & `LandingPage.tsx`), and `app/components/MouseParticles.tsx` (replacing orphaned copy + inline DOM effect in `JobClient.tsx`, adding timer cleanup).
+  - Deduplicated the "Past uploads" popover inside `WorkspaceRail.tsx` via `ReuseAssetsPopover`.
+  - Fixed ObjectURL unmount leak in `useUploadJob.ts` and optimistic-refresh timer cleanup in `AuthenticatedHome.tsx`.
+  - Deleted dead legacy files `UploadCard.tsx`, `ControlRow.tsx`, `GallerySlider.tsx`, old `home/MouseParticles.tsx`, and dead `uploadConfig.ts` exports (`STYLE_OPTIONS`, `photoCountLabel`).
+  - Pruned **2,642 lines** of AST-verified dead CSS from `app/styles.css` (4,433 → 1,791 lines) with zero live rules affected.
+- **Verification**: `npm run typecheck`, `npm run lint:css`, `npm test` (66/66), `npm run build`.

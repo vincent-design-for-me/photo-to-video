@@ -54,6 +54,15 @@ export function useUploadJob(options: UseUploadJobOptions = {}) {
   const [importingUrl, setImportingUrl] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const previewUrlsRef = useRef<string[]>([]);
+  previewUrlsRef.current = previewUrls;
+
+  // Revoke any remaining Object URLs on unmount to avoid leaking browser memory.
+  useEffect(() => {
+    return () => {
+      previewUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
+    };
+  }, []);
 
   // Lightbox keyboard nav + scroll lock
   useEffect(() => {

@@ -17,6 +17,15 @@ export function AuthenticatedHome() {
   const [pickingStyle, setPickingStyle] = useState(false);
   const initialTabChosenRef = useRef(false);
   const fetchInFlightRef = useRef(false);
+  const optimisticRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (optimisticRefreshTimerRef.current) {
+        clearTimeout(optimisticRefreshTimerRef.current);
+      }
+    };
+  }, []);
 
   const loadJobs = useCallback(async () => {
     if (fetchInFlightRef.current) return;
@@ -95,7 +104,11 @@ export function AuthenticatedHome() {
       setActiveTab("history");
       initialTabChosenRef.current = true;
       // Refresh real server state shortly after inserting the optimistic placeholder
-      setTimeout(() => {
+      if (optimisticRefreshTimerRef.current) {
+        clearTimeout(optimisticRefreshTimerRef.current);
+      }
+      optimisticRefreshTimerRef.current = setTimeout(() => {
+        optimisticRefreshTimerRef.current = null;
         loadJobs();
       }, 1200);
     },
