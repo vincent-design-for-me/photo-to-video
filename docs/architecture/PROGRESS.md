@@ -52,10 +52,18 @@
 - **Verification**: `npm run typecheck`, `npm test` (59/59).
 
 ### Batch 4 — Job Store Domain/Repository Separation & D1/Drizzle Deduplication
-- **Status**: Done
+- **Status**: Done (`b528878`)
 - **Changes**:
   - Defined narrow `JobRepository` adapter contract in `lib/jobs/types.ts` and monotonic `nextTimestampAfter` in `lib/jobs/stale.ts`.
   - Lifted all domain state-machine logic (`computeOutputDimensions`, `createJob`, `claimJobExecution`, `claimFrameRegeneration`, `updateJobStep`) into ONE canonical `createJobStore()` in `lib/jobs/store.ts`; reduced `store.d1.ts` (435 → 181 lines) and `store.local.ts` (314 → 104 lines) to pure persistence adapters.
   - Deduplicated `D1HttpDatabase.queryOne`/`queryRaw` via private `#postD1()` and replaced duplicated cache-key string in `lib/db/index.ts` with a `WeakMap<D1HttpDatabase, AppDb>`.
   - Added full D1 store lifecycle + `computeOutputDimensions` tests.
 - **Verification**: `npm run typecheck`, `npm test` (61/61).
+
+### Batch 5 — Video Providers, Async Polling & Downloader Unification
+- **Status**: Done
+- **Changes**:
+  - Created `lib/providers/videoCommon.ts` with canonical `VideoClipInput`, `ProviderSubmissionResult`, `VideoTaskStatus`, `ProviderHttpError`, `pollAsyncVideoTask()`, `downloadRemoteVideo()`, `createPlaceholderClipOrThrow()`, and `getNested()`/`findString()`.
+  - Unified `kling.ts`, `klingSkill.ts`, and `novartVideo.ts` so every provider delegates polling, downloading, fallback placeholder creation, and JSON path lookup to `videoCommon.ts` (net -151 lines across video providers, single polling engine).
+  - Updated `extractNanoBananaPrompt` in `lib/providers/nanoBanana.ts` to match the 4-section LLM output format first.
+- **Verification**: `npm run typecheck`, `npm test` (63/63).

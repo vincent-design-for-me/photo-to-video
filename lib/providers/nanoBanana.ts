@@ -255,11 +255,13 @@ export async function generateNanoBananaPromptForImage(input: GenerateNanoBanana
   return input.stylePrompt;
 }
 
-function extractNanoBananaPrompt(text: string): string {
+export function extractNanoBananaPrompt(text: string): string {
   const patterns = [
+    /4\.\s*Nano Banana Prompt[:\s]+([^]+)/i,
     /3\.\s*Nano Banana Prompt[:\s]+([^]+)/i,
     /Nano Banana Prompt[:\s]+([^]+)/i,
-    /3\.\s+(.+)/
+    /4\.\s+(.+)/,
+    /3\.\s+(.+)/,
   ];
   for (const pattern of patterns) {
     const match = text.match(pattern);

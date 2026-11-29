@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { buildGeminiGenerateContentUrl, getImageGenerationConfig, readGeminiJsonResponse } from "../lib/providers/geminiCompat";
 import { getJudgeLLMConfig, getLLMConfig } from "../lib/providers/llmConfig";
+import { extractNanoBananaPrompt } from "../lib/providers/nanoBanana";
+import { ProviderHttpError, findString, pollAsyncVideoTask } from "../lib/providers/videoCommon";
 import {
   getJobStaleThresholds,
   getJudgeThreshold,
@@ -379,4 +381,46 @@ test("media MIME and extension helpers normalize filenames and types", () => {
   assert.equal(extensionForImage("living.png", "image/jpeg"), ".png");
   assert.equal(extensionForImage("upload", "image/webp"), ".webp");
   assert.equal(extensionForImage("bad.extensiontoolong", "image/heic"), ".heic");
+});
+
+test("pollAsyncVideoTask fails fast on non-retryable HTTP status and succeeds after transient errors", async () => {
+  await assert.rejects(
+    () =>
+      pollAsyncVideoTask(
+        "test:poll",
+        "t-400",
+        async () => {
+          throw new ProviderHttpError("bad request", 400);
+        },
+        { attempts: 5, intervalMs: 1, sleepImpl: async () => {} }
+      ),
+    /bad request/
+  );
+
+  let step = 0;
+  const result = await pollAsyncVideoTask(
+    "test:poll",
+    "t-ok",
+    async () => {
+      step += 1;
+      if (step === 1) throw new ProviderHttpError("gateway timeout", 504);
+      if (step === 2) return { status: "processing" };
+      return { status: "succeed", videoUrl: "https://cdn.example/done.mp4" };
+    },
+    { attempts: 5, intervalMs: 1, maxConsecutiveErrors: 2, sleepImpl: async () => {} }
+  );
+  assert.equal(result, "https://cdn.example/done.mp4");
+  assert.equal(step, 3);
+  assert.equal(findString({ data: { nested: { id: " abc " } } }, ["missing", "data.nested.id"]), "abc");
+});
+
+test("extractNanoBananaPrompt parses the 4-section LLM output format", () => {
+  const raw = `1. Concept Title: Warm Japandi Living Room
+2. Design Direction: Calm oak sanctuary.
+3. Clutter Assessment: Remove cardboard boxes.
+4. Nano Banana Prompt: [Scene Lock] Keep exact walls -> [Lighting] Warm diffused daylight.`;
+  assert.equal(
+    extractNanoBananaPrompt(raw),
+    "[Scene Lock] Keep exact walls -> [Lighting] Warm diffused daylight."
+  );
 });
