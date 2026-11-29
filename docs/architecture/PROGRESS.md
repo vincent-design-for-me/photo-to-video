@@ -61,9 +61,17 @@
 - **Verification**: `npm run typecheck`, `npm test` (61/61).
 
 ### Batch 5 — Video Providers, Async Polling & Downloader Unification
-- **Status**: Done
+- **Status**: Done (`ec25407`)
 - **Changes**:
   - Created `lib/providers/videoCommon.ts` with canonical `VideoClipInput`, `ProviderSubmissionResult`, `VideoTaskStatus`, `ProviderHttpError`, `pollAsyncVideoTask()`, `downloadRemoteVideo()`, `createPlaceholderClipOrThrow()`, and `getNested()`/`findString()`.
   - Unified `kling.ts`, `klingSkill.ts`, and `novartVideo.ts` so every provider delegates polling, downloading, fallback placeholder creation, and JSON path lookup to `videoCommon.ts` (net -151 lines across video providers, single polling engine).
   - Updated `extractNanoBananaPrompt` in `lib/providers/nanoBanana.ts` to match the 4-section LLM output format first.
 - **Verification**: `npm run typecheck`, `npm test` (63/63).
+
+### Batch 6 — Job Workflow Phase Deduplication & CLI Resume Modernization
+- **Status**: Done
+- **Changes**:
+  - Unified `lib/jobs/workflow.ts` (779 → 634 lines) around shared internal primitives (`withJobWorkDir`, `persistArtifact`, `recordGeneratedFrame`, `recordGeneratedClip`, `executeFrameGenerationInWorkDir`, `renderAndCompleteVideoInWorkDir`) so `runImagePhase`/`runVideoPhase` and Inngest durable steps share one canonical implementation.
+  - Fixed prompt-step vs image-step failure attribution bug in frame generation; exported canonical `areAllFramesComplete()` (reused by `/api/jobs/[id]/run` and `scripts/resume-job.ts`).
+  - Removed dead `runWorkflow` export and replaced 118-line `scripts/resume-job.ts` with a 36-line typed wrapper over `runImagePhase`/`runVideoPhase`.
+- **Verification**: `npm run typecheck`, `npm test` (64/64).

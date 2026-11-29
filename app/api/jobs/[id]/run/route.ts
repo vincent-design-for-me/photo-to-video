@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
-import { dispatchImagePhase, dispatchVideoPhase } from "../../../../../lib/inngest/dispatch";
-import { requireOwnedJob } from "../../../../../lib/jobs/ownership";
-import { claimJobExecution, mutateJob } from "../../../../../lib/jobs/store";
+import { dispatchImagePhase, dispatchVideoPhase } from "@/lib/inngest/dispatch";
+import { requireOwnedJob } from "@/lib/jobs/ownership";
+import { claimJobExecution, mutateJob } from "@/lib/jobs/store";
+import { areAllFramesComplete } from "@/lib/jobs/workflow";
 
 export const maxDuration = 300;
 
@@ -24,12 +25,7 @@ export async function POST(_request: Request, context: { params: Promise<{ id: s
   }
 
   const job = claim.job;
-  const framesComplete =
-    job.sourceImages.length > 0 &&
-    job.sourceImages.every((_, index) => {
-      const step = job.steps.find((s) => s.kind === "image" && s.index === index);
-      return step?.status === "complete" && Boolean(job.generatedFrames?.[index]);
-    });
+  const framesComplete = areAllFramesComplete(job);
 
   try {
     const dispatched = framesComplete

@@ -10,6 +10,7 @@ import { pollKlingTask } from "../lib/providers/kling";
 import { hasActiveFrameRegeneration, isJobRunningStale, isTimestampStale } from "../lib/jobs/stale";
 import { computeOutputDimensions, createJobStore } from "../lib/jobs/store";
 import { localJobRepository } from "../lib/jobs/store.local";
+import { areAllFramesComplete } from "../lib/jobs/workflow";
 
 const localStore = createJobStore(() => localJobRepository);
 
@@ -179,6 +180,26 @@ test("computeOutputDimensions calculates exact dimensions across aspect ratios a
   assert.deepEqual(computeOutputDimensions("16:9", "720p"), { outputWidth: 1280, outputHeight: 720 });
   assert.deepEqual(computeOutputDimensions("1:1", "4k"), { outputWidth: 2160, outputHeight: 2160 });
   assert.deepEqual(computeOutputDimensions("3:4", "1080p"), { outputWidth: 1080, outputHeight: 1440 });
+});
+
+test("areAllFramesComplete requires every source image to have a completed image step and frame path", () => {
+  const baseSteps = [
+    { id: "image-0", kind: "image" as const, index: 0, label: "f0", status: "complete" as const },
+    { id: "image-1", kind: "image" as const, index: 1, label: "f1", status: "complete" as const },
+  ];
+  const baseSources = [
+    { name: "a.jpg", path: "a.jpg", size: 1, type: "image/jpeg" },
+    { name: "b.jpg", path: "b.jpg", size: 1, type: "image/jpeg" },
+  ];
+  assert.equal(areAllFramesComplete({ sourceImages: [], steps: [], generatedFrames: [] }), false);
+  assert.equal(
+    areAllFramesComplete({ sourceImages: baseSources, steps: baseSteps, generatedFrames: ["f0.png", ""] }),
+    false
+  );
+  assert.equal(
+    areAllFramesComplete({ sourceImages: baseSources, steps: baseSteps, generatedFrames: ["f0.png", "f1.png"] }),
+    true
+  );
 });
 
 test("atomic job claim prevents double-run, reclaims stale runs, and keeps concurrent frame regens isolated", async () => {
