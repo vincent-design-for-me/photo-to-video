@@ -13,7 +13,7 @@
 | DUP-05 | Image MIME, file extension, and data-URI encoding | `judgeFrame.ts`, `nanoBanana.ts`, `novartVideo.ts`, `api/jobs/route.ts`, `api/jobs/upload-urls/route.ts`, `api/jobs/[id]/assets|frames|sources` (8 copies) | `lib/media/mime.ts` (+ `lib/media/files.ts` for Node FS) | In Progress (Batch 2 + 7) |
 | DUP-06 | Max images constant (`6`) | `lib/jobs/config.ts`, `lib/video/timeline.ts`, `api/jobs/route.ts`, `api/jobs/upload-urls/route.ts`, `app/components/home/uploadConfig.ts` | `MAX_JOB_IMAGES` in `lib/jobs/config.ts` | Done (Batch 2) |
 | DUP-07 | Bounded async worker pool | `runWithConcurrency` (`lib/http/fetchWithRetry.ts`) vs inline loop in `useUploadJob.ts` | `lib/async/concurrency.ts` | Done (Batch 2) |
-| DUP-08 | Session cookie names | `lib/auth/middleware.ts` & `lib/auth/session.ts` | `lib/auth/cookies.ts` (Edge-safe) | Planned (Batch 3) |
+| DUP-08 | Session cookie names | `lib/auth/middleware.ts` & `lib/auth/session.ts` | `lib/auth/cookies.ts` (Edge-safe) | Done (Batch 3) |
 | DUP-09 | Job store domain logic (`createJob`, `claimJobExecution`, `claimFrameRegeneration`, `updateJobStep`, `computeOutputDimensions`) | Copy-pasted verbatim across `lib/jobs/store.d1.ts` and `lib/jobs/store.local.ts` (~240 duplicated lines) | `lib/jobs/store.ts` (`createJobStore(repo)`) + thin persistence adapters | Planned (Batch 4) |
 | DUP-10 | D1 REST POST & cache key logic | `D1HttpDatabase.queryOne` vs `queryRaw` (`lib/cloudflare/d1.ts`); cache key duplicated in `lib/db/index.ts` | Private `#postD1()` + `WeakMap` cache on `D1HttpDatabase` instance | Planned (Batch 4) |
 | DUP-11 | Video provider polling loop, downloader, JSON path lookup & types | `kling.ts`, `klingSkill.ts`, `novartVideo.ts` (3 polling loops, 3 downloaders, 3 type sets, 2 `findString` copies) | `lib/providers/videoCommon.ts` (`pollAsyncTask`, `downloadRemoteVideo`, `findString`, shared types) | Planned (Batch 5) |
@@ -34,7 +34,7 @@
 | 0 | Governance baseline docs (`OVERVIEW.md`, `BACKLOG.md`, `ADR.md`, `PROGRESS.md`) + `npm run typecheck` script | P0 | Low | Done |
 | 1 | Break all 9 circular dependencies (`lib/jobs/types.ts` pure leaf) + canonical Job DTOs & presenters | P0 | Medium | Done |
 | 2 | Centralize runtime env config (`lib/config/env.ts`), media/MIME SSOT (`lib/media/mime.ts`), LLM config split (`lib/providers/llmConfig.ts`), `lib/async/concurrency.ts`, `lib/observability/errors.ts` | P0 | Medium | Done |
-| 3 | Auth security hardening (`sanitizeNextPath` open-redirect fix, `JobPage` 401 redirect, Edge `cookies.ts` SSOT, `fetchWithRetry` for Resend) | P0 | Low | Pending |
+| 3 | Auth security hardening (`sanitizeNextPath` open-redirect fix, `JobPage` 401 redirect, Edge `cookies.ts` SSOT, `fetchWithRetry` for Resend) | P0 | Low | Done |
 | 4 | Job store domain/repository separation (`store.ts` vs `store.d1.ts`/`store.local.ts`) + D1/Drizzle deduplication | P0 | High | Pending |
 | 5 | Video provider unification (`videoCommon.ts`, single `pollAsyncTask`, single `downloadRemoteVideo`, shared types & JSON-path helpers) | P0 | High | Pending |
 | 6 | Workflow deduplication (`lib/jobs/workflow.ts` single step composition, fix prompt-failure step bug, delete dead `runWorkflow`, modernize `scripts/resume-job.ts`) | P0 | High | Pending |

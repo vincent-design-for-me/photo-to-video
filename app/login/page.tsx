@@ -6,7 +6,7 @@ import Link from "next/link";
 import { ArrowRight02Icon, ViewIcon, ViewOffSlashIcon } from "@hugeicons-pro/core-stroke-rounded";
 import { Icon } from "@/app/components/Icon";
 import { authClient } from "@/lib/auth/client";
-import { canonicalizeAuthPath } from "@/lib/auth/paths";
+import { sanitizeNextPath } from "@/lib/auth/paths";
 import { AuthShell } from "@/app/components/auth/AuthShell";
 import styles from "@/app/components/auth/AuthShell.module.css";
 
@@ -22,7 +22,7 @@ export default function LoginPage() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    setNextPath(canonicalizeAuthPath(params.get("next") ?? "/"));
+    setNextPath(sanitizeNextPath(params.get("next")));
     setCallbackError(params.get("error") ?? "");
   }, []);
 

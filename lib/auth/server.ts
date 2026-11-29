@@ -4,6 +4,7 @@ import { betterAuth } from "better-auth";
 import { nextCookies } from "better-auth/next-js";
 import { isD1Configured } from "../cloudflare/config";
 import { getD1Database } from "../cloudflare/d1";
+import { fetchWithRetry } from "../http/fetchWithRetry";
 
 const DEFAULT_TRUSTED_ORIGINS = [
   "https://photo-to-video-brown.vercel.app",
@@ -127,20 +128,28 @@ async function sendResetPasswordEmail(userEmail: string, resetUrl: string): Prom
     return;
   }
 
-  const response = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    signal: AbortSignal.timeout(15_000),
-    headers: {
-      Authorization: `Bearer ${resendKey}`,
-      "Content-Type": "application/json",
+  const response = await fetchWithRetry(
+    "https://api.resend.com/emails",
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${resendKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        from,
+        to: [userEmail],
+        subject: "Reset your Photo to Video password",
+        html: `<p>Click the link below to reset your password:</p><p><a href="${resetUrl}">${resetUrl}</a></p><p>If you did not request this, you can safely ignore this email.</p>`,
+      }),
     },
-    body: JSON.stringify({
-      from,
-      to: [userEmail],
-      subject: "Reset your Photo to Video password",
-      html: `<p>Click the link below to reset your password:</p><p><a href="${resetUrl}">${resetUrl}</a></p><p>If you did not request this, you can safely ignore this email.</p>`,
-    }),
-  });
+    {
+      timeoutMs: 15_000,
+      maxAttempts: 2,
+      baseDelayMs: 500,
+      label: "auth:resend",
+    }
+  );
 
   if (!response.ok) {
     const body = await response.text().catch(() => "");

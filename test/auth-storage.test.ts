@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildLoginHref, canonicalizeAuthPath, isPublicPath } from "../lib/auth/paths";
+import { hasSessionCookieHeader } from "../lib/auth/cookies";
+import { buildLoginHref, canonicalizeAuthPath, isPublicPath, sanitizeNextPath } from "../lib/auth/paths";
 import { getR2Config, isCloudMode, isD1Configured, isR2Configured } from "../lib/cloudflare/config";
 import { D1HttpDatabase, normalizeD1Param } from "../lib/cloudflare/d1";
 import { getStorageObjectKeyForPublicAsset, getStorageObjectKeyForWorkflowFile } from "../lib/jobs/publicAsset";
@@ -23,10 +24,30 @@ test("isPublicPath allows canonical and compatibility auth routes", () => {
   assert.equal(isPublicPath("/jobs/123"), false);
 });
 
-test("buildLoginHref preserves a safe next path", () => {
+test("buildLoginHref preserves a safe next path and rejects open-redirect targets", () => {
   assert.equal(buildLoginHref("/jobs/123"), "/login?next=%2Fjobs%2F123");
   assert.equal(buildLoginHref("https://example.com/elsewhere"), "/login");
+  assert.equal(buildLoginHref("//evil.com/phish"), "/login");
+  assert.equal(buildLoginHref("/\\evil.com"), "/login");
   assert.equal(buildLoginHref(""), "/login");
+});
+
+test("sanitizeNextPath blocks external and protocol-relative redirects while preserving local paths", () => {
+  assert.equal(sanitizeNextPath("/jobs/123?tab=review"), "/jobs/123?tab=review");
+  assert.equal(sanitizeNextPath("/auth/login"), "/login");
+  assert.equal(sanitizeNextPath("//evil.com"), "/");
+  assert.equal(sanitizeNextPath("https://evil.com/path"), "/");
+  assert.equal(sanitizeNextPath("/\\evil.com"), "/");
+  assert.equal(sanitizeNextPath("javascript:alert(1)"), "/");
+  assert.equal(sanitizeNextPath(null), "/");
+});
+
+test("hasSessionCookieHeader matches exact session cookie names with non-empty values", () => {
+  assert.equal(hasSessionCookieHeader(null), false);
+  assert.equal(hasSessionCookieHeader("other=1; better-auth.session_token="), false);
+  assert.equal(hasSessionCookieHeader("fake_better-auth.session_token=abc"), false);
+  assert.equal(hasSessionCookieHeader("foo=1; better-auth.session_token=tok123"), true);
+  assert.equal(hasSessionCookieHeader("__Secure-better-auth.session_token=tok123"), true);
 });
 
 test("getStorageObjectKeyForWorkflowFile infers source and generated asset keys", () => {

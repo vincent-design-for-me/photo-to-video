@@ -33,7 +33,7 @@
 - **Verification**: `npm run typecheck`, `npm test` (55/55), AST cycle check = **0 cycles**.
 
 ### Batch 2 — Centralized Env Config, Media Primitives, LLM Config Split & Concurrency
-- **Status**: Done
+- **Status**: Done (`161e59c`)
 - **Changes**:
   - Created `lib/config/env.ts` unifying preview-fallback checks (5 copies), concurrency, video polling, stale thresholds, judge threshold, and boolean/int env parsers.
   - Created `lib/media/mime.ts` + `lib/media/files.ts` unifying MIME inference, image extensions, upload limits, and data-URI reading.
@@ -41,3 +41,12 @@
   - Moved `runWithConcurrency` into browser-safe `lib/async/concurrency.ts` and replaced inline worker pool in `useUploadJob.ts`.
   - Added `lib/observability/errors.ts` (`formatErrorMessage`).
 - **Verification**: `npm run typecheck`, `npm test` (57/57).
+
+### Batch 3 — Auth Security Hardening & Edge Cookie SSOT
+- **Status**: Done
+- **Changes**:
+  - Extracted Edge-safe `lib/auth/cookies.ts` (`SESSION_COOKIE_NAMES`, exact-boundary `hasSessionCookieHeader`) shared by `lib/auth/middleware.ts` and `lib/auth/session.ts`.
+  - Added `sanitizeNextPath()` in `lib/auth/paths.ts` closing open-redirect vulnerabilities in `app/auth/callback/route.ts`, `app/login/page.tsx`, and `buildLoginHref`.
+  - Updated `app/(app)/jobs/[id]/page.tsx` to redirect to login on 401 instead of throwing 500.
+  - Routed Resend password-reset requests in `lib/auth/server.ts` through `fetchWithRetry`.
+- **Verification**: `npm run typecheck`, `npm test` (59/59).
