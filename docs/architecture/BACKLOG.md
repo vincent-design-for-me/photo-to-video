@@ -40,7 +40,7 @@
 | 6 | Workflow deduplication (`lib/jobs/workflow.ts` single step composition, fix prompt-failure step bug, delete dead `runWorkflow`, modernize `scripts/resume-job.ts`) | P0 | High | Done |
 | 7 | API media response consolidation (`lib/http/mediaResponse.ts` with ENOENT 404 + validated Range), unified upload validation, `@/` import normalization | P1 | Medium | Done |
 | 8 | UI consolidation (`BeforeAfterSlider`, `BrandMark`, `MouseParticles`, `ReuseAssetsPopover`), ObjectURL/timer leak fixes, delete dead components & AST-verified dead CSS in `app/styles.css` | P1 | High | Done |
-| 9 | Repo hygiene (`supabase/`, tracked `.DS_Store`/`work/`/`test-output.mp4`/`tsconfig.tsbuildinfo`, `README.md`), AST architecture guardrail (`scripts/check-architecture.ts` + `test/architecture.test.ts`), `npm run verify` | P0 | Medium | Pending |
+| 9 | Repo hygiene (`supabase/`, tracked `.DS_Store`/`work/`/`test-output.mp4`/`tsconfig.tsbuildinfo`, `README.md`), AST architecture guardrail (`scripts/check-architecture.ts` + `test/architecture.test.ts`), `npm run verify` | P0 | Medium | Done |
 
 ---
 

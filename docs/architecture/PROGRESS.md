@@ -86,7 +86,7 @@
 - **Verification**: `npm run typecheck`, `npm test` (66/66), 0 `../../` imports in `app/`.
 
 ### Batch 8 — UI Component Consolidation, Leak Fixes & Dead CSS Removal
-- **Status**: Done
+- **Status**: Done (`1df53a9`)
 - **Changes**:
   - Created canonical `app/components/BeforeAfterSlider.tsx` (replacing `GallerySlider.tsx` + inline copy in `JobClient.tsx`), `app/components/BrandMark.tsx` (replacing duplicates in `AuthShell.tsx` & `LandingPage.tsx`), and `app/components/MouseParticles.tsx` (replacing orphaned copy + inline DOM effect in `JobClient.tsx`, adding timer cleanup).
   - Deduplicated the "Past uploads" popover inside `WorkspaceRail.tsx` via `ReuseAssetsPopover`.
@@ -94,3 +94,11 @@
   - Deleted dead legacy files `UploadCard.tsx`, `ControlRow.tsx`, `GallerySlider.tsx`, old `home/MouseParticles.tsx`, and dead `uploadConfig.ts` exports (`STYLE_OPTIONS`, `photoCountLabel`).
   - Pruned **2,642 lines** of AST-verified dead CSS from `app/styles.css` (4,433 → 1,791 lines) with zero live rules affected.
 - **Verification**: `npm run typecheck`, `npm run lint:css`, `npm test` (66/66), `npm run build`.
+
+### Batch 9 — Repo Hygiene, Documentation Alignment & Enforceable AST Architecture Guardrails
+- **Status**: Done
+- **Changes**:
+  - Removed legacy `supabase/` directory (6 files) and tracked build/OS/script-temp junk (`.DS_Store` x3, `tsconfig.tsbuildinfo`, `work/*`, `test-output.mp4`), adding `work/` and `test-output.mp4` to `.gitignore`.
+  - Rewrote stale `README.md` to accurately reflect Cloudflare D1/R2, Drizzle ORM, Better Auth, Inngest, Novart/Kling/Gemini, and `npm run verify`; updated `CLAUDE.md`.
+  - Built TypeScript AST architecture enforcer `scripts/check-architecture.ts` (`npm run check:arch`) and integrated into `test/architecture.test.ts` + `npm run verify`, enforcing 10 invariants (0 cycles, pure leaf types, layer direction, Edge-runtime safety, browser-safe lib primitives, `@/` imports in `app/`, centralized env config SSOT, 0 Supabase residue, 0 orphan modules, 0 duplicate helpers).
+- **Verification**: `npm run verify` (`typecheck` + `lint:css` + `check:arch` 0 violations + 67/67 tests).
