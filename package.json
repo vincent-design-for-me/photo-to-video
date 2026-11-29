@@ -8,6 +8,7 @@
     "start": "next start",
     "lint:css": "stylelint \"app/**/*.module.css\" --allow-empty-input",
     "lint:css:legacy": "stylelint \"app/styles.css\"",
+    "typecheck": "tsc --noEmit",
     "pretest": "npm run lint:css",
     "test": "node --import tsx --test test/*.test.ts",
     "kling:jwt": "node --env-file=.env.local --import tsx scripts/create-kling-jwt.ts",
