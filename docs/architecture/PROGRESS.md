@@ -19,6 +19,15 @@
 ## Batch Execution Ledger
 
 ### Batch 0 — Baseline Governance Docs & `typecheck` Script
-- **Status**: Complete (pending commit)
+- **Status**: Done (`cd8f60d`)
 - **Changes**: Added `docs/architecture/{OVERVIEW,BACKLOG,ADR,PROGRESS}.md`; added `"typecheck": "tsc --noEmit"` to `package.json`.
 - **Verification**: `npm run typecheck`, `npm test` (54/54).
+
+### Batch 1 — Pure Domain Leaf (`lib/jobs/types.ts`), Cycle Elimination & Canonical Job DTOs
+- **Status**: Done
+- **Changes**:
+  - Turned `lib/jobs/types.ts` into a 0-import pure leaf owning `WorkflowConfig`, `FrameJudgement`, `JobPatch`, `ClaimExecutionOptions`, `ClaimResult`, `PublicVideoJob`, `JobDetailPayload`, `toPublicJob`, `toJobDetailPayload`.
+  - Eliminated all **9 circular dependencies** across `lib/jobs/` and `lib/db/`.
+  - Removed duplicated `sanitizeJob` in API routes & `JobPage`, and duplicated job DTO types in `JobClient.tsx` and `workspace/types.ts`.
+  - Exported `MAX_JOB_IMAGES = 6` in `lib/jobs/config.ts`.
+- **Verification**: `npm run typecheck`, `npm test` (55/55), AST cycle check = **0 cycles**.

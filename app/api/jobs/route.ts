@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { isCloudMode } from "../../../lib/cloudflare/config";
 import { buildJobAsset, createJob, getJobsByUser } from "../../../lib/jobs/store";
+import { toPublicJob } from "../../../lib/jobs/types";
 import { requireAuthenticatedUserId } from "../../../lib/jobs/ownership";
 import {
   deleteFromStorage,
@@ -40,7 +41,7 @@ export async function GET() {
   try {
     const jobs = await getJobsByUser(auth.userId);
     return NextResponse.json({
-      jobs: jobs.map((job) => ({ ...job, rootDir: undefined })),
+      jobs: jobs.map(toPublicJob),
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Failed to load jobs";

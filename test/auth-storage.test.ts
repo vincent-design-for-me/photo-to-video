@@ -4,6 +4,8 @@ import { buildLoginHref, canonicalizeAuthPath, isPublicPath } from "../lib/auth/
 import { getR2Config, isCloudMode, isD1Configured, isR2Configured } from "../lib/cloudflare/config";
 import { D1HttpDatabase, normalizeD1Param } from "../lib/cloudflare/d1";
 import { getStorageObjectKeyForPublicAsset, getStorageObjectKeyForWorkflowFile } from "../lib/jobs/publicAsset";
+import { DEFAULT_WORKFLOW_CONFIG } from "../lib/jobs/config";
+import { toJobDetailPayload, toPublicJob, type VideoJob } from "../lib/jobs/types";
 
 test("canonicalizeAuthPath normalizes legacy auth routes", () => {
   assert.equal(canonicalizeAuthPath("/auth/login"), "/login");
@@ -132,4 +134,29 @@ test("D1HttpDatabase executes parameterized SQL over Cloudflare REST API", async
   assert.deepEqual(row, { id: "u1", email: "a@example.com" });
   assert.equal(normalizeD1Param(undefined), null);
   assert.equal(normalizeD1Param(false), 0);
+});
+
+test("toPublicJob and toJobDetailPayload omit internal rootDir without mutating the source job", () => {
+  const job: VideoJob = {
+    id: "job-public-1",
+    userId: "user-1",
+    status: "awaiting_review",
+    rootDir: "/tmp/job-public-1",
+    createdAt: "2026-11-29T00:00:00.000Z",
+    updatedAt: "2026-11-29T00:01:00.000Z",
+    sourceImages: [{ name: "room.jpg", path: "job-public-1/source/source-1.jpg", size: 512, type: "image/jpeg" }],
+    generatedFrames: ["job-public-1/generated/frame-1.png"],
+    generatedClips: [],
+    config: DEFAULT_WORKFLOW_CONFIG,
+    steps: [],
+  };
+
+  const pub = toPublicJob(job);
+  assert.equal("rootDir" in pub, false);
+  assert.equal(pub.id, "job-public-1");
+  assert.equal(job.rootDir, "/tmp/job-public-1");
+
+  const detail = toJobDetailPayload(job, true);
+  assert.equal("rootDir" in detail, false);
+  assert.equal(detail.judgeEnabled, true);
 });

@@ -1,30 +1,10 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fetchWithRetry } from "../http/fetchWithRetry";
+import type { FrameJudgement } from "../jobs/types";
 import { getJudgeLLMConfig } from "./geminiCompat";
 
-/**
- * Structural-consistency verdict for a single before/after pair.
- *
- * The judge scores ONE thing: whether the AI-restyled "after" image preserved
- * the room's structure and geometry. Style/colour/furniture changes are the
- * product's whole point and are NOT penalised — see the prompt below.
- */
-export type FrameJudgement = {
-  /** 0-100 overall structural fidelity (100 = geometry perfectly preserved). */
-  consistencyScore: number;
-  /** 0-100 sub-scores, surfaced for threshold calibration during testing. */
-  geometryPreserved: number;
-  perspectivePreserved: number;
-  /** Concrete structural problems; empty when none found. */
-  flaggedIssues: string[];
-  /** One or two sentences of human-readable reasoning. */
-  rationale: string;
-  /** consistencyScore >= threshold. */
-  passed: boolean;
-  /** Threshold used to compute `passed`. */
-  threshold: number;
-};
+export type { FrameJudgement };
 
 const DEFAULT_THRESHOLD = 70;
 

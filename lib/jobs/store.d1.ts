@@ -12,41 +12,18 @@ import {
   isJobRunningStale,
   isTimestampStale,
 } from "./stale";
-import type { JobAsset, JobStatus, StepKind, StepStatus, VideoJob } from "./types";
+import type {
+  ClaimExecutionOptions,
+  ClaimResult,
+  JobAsset,
+  JobPatch,
+  StepKind,
+  StepStatus,
+  VideoJob,
+} from "./types";
 
 const TMP_DIR = "/tmp";
 const MAX_CAS_RETRIES = 6;
-
-export type JobPatch = Partial<
-  Pick<
-    VideoJob,
-    | "status"
-    | "config"
-    | "sourceImages"
-    | "generatedFrames"
-    | "frameJudgements"
-    | "reviewDecisions"
-    | "framePrompts"
-    | "userEditRequests"
-    | "generatedClips"
-    | "finalVideoPath"
-    | "error"
-    | "steps"
-  >
->;
-
-export type ClaimExecutionOptions = {
-  allowedStatuses: JobStatus[];
-  allowStaleRunning?: boolean;
-  staleAfterMs?: number;
-  requireNoActiveFrameRegen?: boolean;
-};
-
-export type ClaimResult = {
-  claimed: boolean;
-  job: VideoJob | null;
-  reason?: string;
-};
 
 export async function ensureJobDirs(jobId: string): Promise<string> {
   const rootDir = path.join(TMP_DIR, jobId);

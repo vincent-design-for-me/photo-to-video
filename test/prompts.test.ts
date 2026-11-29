@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { DEFAULT_WORKFLOW_CONFIG } from "../lib/jobs/config";
 import {
   buildKlingMotionPrompt,
   buildNanoBananaPrompt,
-  DEFAULT_WORKFLOW_CONFIG
 } from "../lib/jobs/workflow";
 import { INTERIOR_STYLE_PROMPTS } from "../lib/prompts/interiorStyles";
 

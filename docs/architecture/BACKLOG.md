@@ -6,8 +6,8 @@
 
 | ID | Semantic Concept | Parallel / Duplicate Implementations (Baseline) | Canonical Target | Status |
 |---|---|---|---|---|
-| DUP-01 | Job DTO & step types | `lib/jobs/types.ts`, `JobClient.tsx` (`JobPayload`/`JobStep`/`FrameJudgement`), `workspace/types.ts` (`WorkspaceJobSummary`/`WorkspaceJobStep`) | `lib/jobs/types.ts` (`PublicVideoJob`, `JobDetailPayload`, `JobStep`, `StoredFrameJudgement`) | Planned (Batch 1) |
-| DUP-02 | Job sanitization (`rootDir` stripping) | `app/api/jobs/route.ts`, `app/api/jobs/[id]/route.ts`, `app/(app)/jobs/[id]/page.tsx` | `toPublicJob` / `toJobDetailPayload` in `lib/jobs/types.ts` | Planned (Batch 1) |
+| DUP-01 | Job DTO & step types | `lib/jobs/types.ts`, `JobClient.tsx` (`JobPayload`/`JobStep`/`FrameJudgement`), `workspace/types.ts` (`WorkspaceJobSummary`/`WorkspaceJobStep`) | `lib/jobs/types.ts` (`PublicVideoJob`, `JobDetailPayload`, `JobStep`, `StoredFrameJudgement`) | Done (Batch 1) |
+| DUP-02 | Job sanitization (`rootDir` stripping) | `app/api/jobs/route.ts`, `app/api/jobs/[id]/route.ts`, `app/(app)/jobs/[id]/page.tsx` | `toPublicJob` / `toJobDetailPayload` in `lib/jobs/types.ts` | Done (Batch 1) |
 | DUP-03 | Preview fallback flag | `kling.ts`, `klingSkill.ts`, `novartVideo.ts`, `nanoBanana.ts`, `ffmpeg.ts` (5 copies, subtle drift in `ffmpeg.ts`) | `isPreviewFallbackAllowed()` in `lib/config/env.ts` | Planned (Batch 2) |
 | DUP-04 | Runtime env parsing (concurrency, polling, stale ms, judge threshold, boolean flags) | Scattered across 14 files (`inngest/functions.ts`, `workflow.ts`, `store.d1.ts`, `store.local.ts`, `kling*.ts`, `novartVideo.ts`, `judging.ts`, `ffmpeg.ts`) | `lib/config/env.ts` | Planned (Batch 2) |
 | DUP-05 | Image MIME, file extension, and data-URI encoding | `judgeFrame.ts`, `nanoBanana.ts`, `novartVideo.ts`, `api/jobs/route.ts`, `api/jobs/upload-urls/route.ts`, `api/jobs/[id]/assets|frames|sources` (8 copies) | `lib/media/mime.ts` (+ `lib/media/files.ts` for Node FS) | Planned (Batch 2) |
@@ -31,8 +31,8 @@
 
 | Batch | Task | Priority | Complexity | Status |
 |---|---|---|---|---|
-| 0 | Governance baseline docs (`OVERVIEW.md`, `BACKLOG.md`, `ADR.md`, `PROGRESS.md`) + `npm run typecheck` script | P0 | Low | In Progress |
-| 1 | Break all 9 circular dependencies (`lib/jobs/types.ts` pure leaf) + canonical Job DTOs & presenters | P0 | Medium | Pending |
+| 0 | Governance baseline docs (`OVERVIEW.md`, `BACKLOG.md`, `ADR.md`, `PROGRESS.md`) + `npm run typecheck` script | P0 | Low | Done |
+| 1 | Break all 9 circular dependencies (`lib/jobs/types.ts` pure leaf) + canonical Job DTOs & presenters | P0 | Medium | Done |
 | 2 | Centralize runtime env config (`lib/config/env.ts`), media/MIME SSOT (`lib/media/mime.ts`), LLM config split (`lib/providers/llmConfig.ts`), `lib/async/concurrency.ts`, `lib/observability/errors.ts` | P0 | Medium | Pending |
 | 3 | Auth security hardening (`sanitizeNextPath` open-redirect fix, `JobPage` 401 redirect, Edge `cookies.ts` SSOT, `fetchWithRetry` for Resend) | P0 | Low | Pending |
 | 4 | Job store domain/repository separation (`store.ts` vs `store.d1.ts`/`store.local.ts`) + D1/Drizzle deduplication | P0 | High | Pending |

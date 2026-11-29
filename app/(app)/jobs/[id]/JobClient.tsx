@@ -17,6 +17,7 @@ import {
 } from "@hugeicons-pro/core-stroke-rounded";
 import { Icon, type IconSvgElement } from "@/app/components/Icon";
 import { isJobRunningStale, isTimestampStale } from "@/lib/jobs/stale";
+import type { JobDetailPayload, JobStep } from "@/lib/jobs/types";
 import styles from "./JobClient.module.css";
 
 const STEP_KIND_ICONS: Record<JobStep["kind"], IconSvgElement> = {
@@ -111,43 +112,6 @@ function BeforeAfterSlider({
   );
 }
 
-type JobStep = {
-  id: string;
-  kind: "prompt" | "image" | "video" | "render";
-  index: number;
-  label: string;
-  status: "queued" | "running" | "complete" | "failed";
-  updatedAt?: string;
-};
-
-type FrameJudgement = {
-  consistencyScore: number;
-  geometryPreserved: number;
-  perspectivePreserved: number;
-  flaggedIssues: string[];
-  rationale: string;
-  passed: boolean;
-  threshold: number;
-  judgedAt: string;
-};
-
-type JobPayload = {
-  id: string;
-  status: "queued" | "running" | "awaiting_review" | "complete" | "failed";
-  createdAt: string;
-  updatedAt: string;
-  error?: string;
-  sourceImages: { name: string }[];
-  generatedFrames: string[];
-  frameJudgements?: (FrameJudgement | null)[];
-  framePrompts?: string[];
-  generatedClips: string[];
-  finalVideoPath?: string;
-  config: { aspectRatio: string };
-  steps: JobStep[];
-  judgeEnabled?: boolean;
-};
-
 const JUDGE_PENDING_WINDOW_MS = 120_000;
 
 function cssAspectRatio(ratio: string): string {
@@ -161,9 +125,9 @@ export default function JobClient({
 }: {
   id: string;
   initialError?: string;
-  initialJob?: JobPayload | null;
+  initialJob?: JobDetailPayload | null;
 }) {
-  const [job, setJob] = useState<JobPayload | null>(initialJob);
+  const [job, setJob] = useState<JobDetailPayload | null>(initialJob);
   const [error, setError] = useState(initialError);
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   const [editText, setEditText] = useState("");
@@ -191,7 +155,7 @@ export default function JobClient({
       try {
         const response = await fetch(`/api/jobs/${id}`, { cache: "no-store" });
         if (!response.ok) throw new Error(await response.text());
-        const payload = (await response.json()) as JobPayload;
+        const payload = (await response.json()) as JobDetailPayload;
         if (active) {
           setJob(payload);
           setError("");

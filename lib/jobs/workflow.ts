@@ -16,27 +16,11 @@ import { judgeAllFrames, judgeFrameAndStore } from "./judging";
 import { setFrameJudgement } from "./judgements";
 import { isR2Configured } from "../cloudflare/config";
 import { downloadFromStorage, uploadToStorage, storageKey } from "./storage";
-export { DEFAULT_WORKFLOW_CONFIG } from "./config";
 import { DEFAULT_WORKFLOW_CONFIG } from "./config";
 import type { VideoJob } from "./types";
 
 const IMAGE_PHASE_CONCURRENCY = Math.max(1, Number(process.env.IMAGE_PHASE_CONCURRENCY ?? 2));
 const VIDEO_PHASE_CONCURRENCY = Math.max(1, Number(process.env.VIDEO_PHASE_CONCURRENCY ?? 3));
-
-export type WorkflowConfig = {
-  aspectRatio: string;
-  clipSeconds: number;
-  maxImages: number;
-  outputWidth: number;
-  outputHeight: number;
-  videoModel: string;
-  resolution: string;
-  nativeAudio: boolean;
-  audioSync: boolean;
-  styleId: string;
-  style: string;
-  motion: string;
-};
 
 export function buildNanoBananaPrompt(styleIdOrPrompt: string): string {
   return getInteriorStylePrompt(styleIdOrPrompt).imagePrompt;

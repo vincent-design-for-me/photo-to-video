@@ -10,8 +10,15 @@ import {
   isJobRunningStale,
   isTimestampStale,
 } from "./stale";
-import type { ClaimExecutionOptions, ClaimResult, JobPatch } from "./store.d1";
-import type { JobAsset, StepKind, StepStatus, VideoJob } from "./types";
+import type {
+  ClaimExecutionOptions,
+  ClaimResult,
+  JobAsset,
+  JobPatch,
+  StepKind,
+  StepStatus,
+  VideoJob,
+} from "./types";
 
 const DATA_DIR = path.join(process.cwd(), ".data", "jobs");
 const localLocks = new Map<string, Promise<unknown>>();

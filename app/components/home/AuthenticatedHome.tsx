@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { DEFAULT_WORKFLOW_CONFIG } from "@/lib/jobs/config";
 import { Lightbox } from "./Lightbox";
 import { STYLE_CARDS } from "./uploadConfig";
 import { useUploadJob } from "./useUploadJob";
@@ -73,11 +74,14 @@ export function AuthenticatedHome() {
         sourceImages: Array.from({ length: created.photoCount }, (_, idx) => ({
           name: `photo-${idx + 1}.jpg`,
           path: "",
+          size: 0,
+          type: "image/jpeg",
         })),
         generatedFrames: [],
         generatedClips: [],
         error: created.runError,
         config: {
+          ...DEFAULT_WORKFLOW_CONFIG,
           styleId: created.styleId,
           style: styleInfo?.name ?? created.styleId,
           aspectRatio: created.aspectRatio,

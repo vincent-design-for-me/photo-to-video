@@ -7,7 +7,7 @@ function store() {
   return isD1Configured() ? d1 : local;
 }
 
-export type { ClaimExecutionOptions, ClaimResult, JobPatch } from "./store.d1";
+export type { ClaimExecutionOptions, ClaimResult, JobPatch } from "./types";
 
 export const ensureJobDirs: typeof local.ensureJobDirs = (...args) => store().ensureJobDirs(...args);
 export const createJob: typeof local.createJob = (...args) => store().createJob(...args);

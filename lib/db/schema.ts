@@ -1,11 +1,11 @@
 import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
-import type { WorkflowConfig } from "../jobs/workflow";
 import type {
   JobAsset,
   JobStatus,
   JobStep,
   ReviewDecision,
   StoredFrameJudgement,
+  WorkflowConfig,
 } from "../jobs/types";
 
 // ── Better Auth core tables (v1.7.x SQLite schema) ───────────────────────────
