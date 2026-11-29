@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { runWithConcurrency } from "@/lib/async/concurrency";
 import { authClient } from "@/lib/auth/client";
 import { buildLoginHref } from "@/lib/auth/paths";
 import {
@@ -236,30 +237,19 @@ export function useUploadJob(options: UseUploadJobOptions = {}) {
         };
 
         setMessage(`Uploading ${files.length} photo${files.length > 1 ? "s" : ""}…`);
-        const concurrency = 3;
-        let cursor = 0;
-        const uploadWorker = async () => {
-          while (true) {
-            const idx = cursor;
-            cursor += 1;
-            if (idx >= prepared.uploads.length) return;
-            const target = prepared.uploads[idx];
-            const file = files[target.index];
-            const putRes = await fetch(target.signedUrl, {
-              method: "PUT",
-              headers: {
-                "Content-Type": target.type || file.type || "image/jpeg",
-              },
-              body: file,
-            });
-            if (!putRes.ok) {
-              throw new Error(`Upload failed for ${file.name} (${putRes.status})`);
-            }
+        await runWithConcurrency(prepared.uploads, 3, async (target) => {
+          const file = files[target.index];
+          const putRes = await fetch(target.signedUrl, {
+            method: "PUT",
+            headers: {
+              "Content-Type": target.type || file.type || "image/jpeg",
+            },
+            body: file,
+          });
+          if (!putRes.ok) {
+            throw new Error(`Upload failed for ${file.name} (${putRes.status})`);
           }
-        };
-        await Promise.all(
-          Array.from({ length: Math.min(concurrency, prepared.uploads.length) }, uploadWorker)
-        );
+        });
 
         setMessage("Creating job…");
         createResponse = await fetch("/api/jobs", {

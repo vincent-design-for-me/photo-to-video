@@ -2,17 +2,15 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { runWithConcurrency } from "../async/concurrency";
+import { getPipelineConcurrencyConfig, isPreviewFallbackAllowed } from "../config/env";
 import { buildTimelinePlan } from "./timeline";
-import { runWithConcurrency } from "../http/fetchWithRetry";
 
 const execFileAsync = promisify(execFile);
 const ffmpegPath = require("ffmpeg-static") as string | null;
 const ffmpegBinary = ffmpegPath ?? "ffmpeg";
 
-const FFMPEG_TIMEOUT_MS = Number(process.env.FFMPEG_TIMEOUT_MS ?? 180_000);
 const FFMPEG_MAX_BUFFER = 16 * 1024 * 1024;
-const FFMPEG_THREADS = String(Math.max(1, Number(process.env.FFMPEG_THREADS ?? 2)));
-const FFMPEG_CONCURRENCY = Math.max(1, Number(process.env.FFMPEG_CONCURRENCY ?? 2));
 
 type PlaceholderClipInput = {
   imagePath: string;
@@ -27,10 +25,6 @@ type RenderFinalVideoInput = {
   width: number;
   height: number;
 };
-
-function allowTextPlaceholderFallback(): boolean {
-  return process.env.NODE_ENV !== "production" && process.env.ALLOW_PREVIEW_FALLBACK !== "false";
-}
 
 async function hasAudioStream(filePath: string): Promise<boolean> {
   try {
@@ -47,6 +41,7 @@ async function hasAudioStream(filePath: string): Promise<boolean> {
 
 export async function createPlaceholderClip(input: PlaceholderClipInput): Promise<string> {
   await mkdir(path.dirname(input.outputPath), { recursive: true });
+  const { ffmpegThreads, ffmpegTimeoutMs } = getPipelineConcurrencyConfig();
 
   try {
     await execFileAsync(
@@ -77,16 +72,16 @@ export async function createPlaceholderClip(input: PlaceholderClipInput): Promis
         "-ac",
         "2",
         "-threads",
-        FFMPEG_THREADS,
+        String(ffmpegThreads),
         "-movflags",
         "+faststart",
         input.outputPath,
       ],
-      { timeout: FFMPEG_TIMEOUT_MS, maxBuffer: FFMPEG_MAX_BUFFER }
+      { timeout: ffmpegTimeoutMs, maxBuffer: FFMPEG_MAX_BUFFER }
     );
     return input.outputPath;
   } catch (error) {
-    if (!allowTextPlaceholderFallback()) {
+    if (!isPreviewFallbackAllowed()) {
       throw new Error(
         `FFmpeg failed to create preview clip (${ffmpegBinary}): ${error instanceof Error ? error.message : String(error)}`
       );
@@ -98,6 +93,7 @@ export async function createPlaceholderClip(input: PlaceholderClipInput): Promis
 
 export async function renderFinalVideo(input: RenderFinalVideoInput): Promise<string> {
   await mkdir(path.dirname(input.outputPath), { recursive: true });
+  const { ffmpegConcurrency, ffmpegThreads, ffmpegTimeoutMs } = getPipelineConcurrencyConfig();
   const plan = buildTimelinePlan(input.clipPaths, { clipSeconds: input.clipSeconds });
   const listPath = path.join(path.dirname(input.outputPath), "work", "concat.txt");
   await mkdir(path.dirname(listPath), { recursive: true });
@@ -111,7 +107,7 @@ export async function renderFinalVideo(input: RenderFinalVideoInput): Promise<st
   ].join(",");
 
   // Bound concurrency and thread count so Serverless containers don't OOM or exhaust /tmp.
-  const normalized = await runWithConcurrency(plan.segments, FFMPEG_CONCURRENCY, async (segment) => {
+  const normalized = await runWithConcurrency(plan.segments, ffmpegConcurrency, async (segment) => {
     const output = path.join(path.dirname(input.outputPath), "work", `normalized-${segment.index}.mp4`);
     const sourceHasAudio = await hasAudioStream(segment.source);
 
@@ -137,7 +133,7 @@ export async function renderFinalVideo(input: RenderFinalVideoInput): Promise<st
           "-ac",
           "2",
           "-threads",
-          FFMPEG_THREADS,
+          String(ffmpegThreads),
           output,
         ]
       : [
@@ -171,12 +167,12 @@ export async function renderFinalVideo(input: RenderFinalVideoInput): Promise<st
           "-ac",
           "2",
           "-threads",
-          FFMPEG_THREADS,
+          String(ffmpegThreads),
           output,
         ];
 
     await execFileAsync(ffmpegBinary, args, {
-      timeout: FFMPEG_TIMEOUT_MS,
+      timeout: ffmpegTimeoutMs,
       maxBuffer: FFMPEG_MAX_BUFFER,
     });
     return output;
@@ -200,7 +196,7 @@ export async function renderFinalVideo(input: RenderFinalVideoInput): Promise<st
       "+faststart",
       input.outputPath,
     ],
-    { timeout: FFMPEG_TIMEOUT_MS, maxBuffer: FFMPEG_MAX_BUFFER }
+    { timeout: ffmpegTimeoutMs, maxBuffer: FFMPEG_MAX_BUFFER }
   );
 
   return input.outputPath;

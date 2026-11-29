@@ -1,3 +1,5 @@
+import { MAX_JOB_IMAGES } from "../jobs/config";
+
 export type TimelineSegment = {
   source: string;
   index: number;
@@ -27,7 +29,7 @@ export function buildTimelinePlan(
 ): TimelinePlan {
   const clipSeconds = options.clipSeconds ?? 3;
   const transitionSeconds = options.transitionSeconds ?? 0.45;
-  const maxClips = options.maxClips ?? 6;
+  const maxClips = options.maxClips ?? MAX_JOB_IMAGES;
 
   if (clipSources.length === 0) {
     throw new Error("At least 1 clip is required");

@@ -1,5 +1,6 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { getVideoPollingConfig, isPreviewFallbackAllowed, parseBooleanEnv } from "../config/env";
 import { DEFAULT_RETRYABLE_STATUSES, fetchWithRetry, isTransientFetchError } from "../http/fetchWithRetry";
 import { getStorageObjectKeyForWorkflowFile } from "../jobs/publicAsset";
 import { getSignedUrl } from "../jobs/storage";
@@ -32,10 +33,6 @@ type SkillTemplateValues = {
 type UnknownJson = Record<string, unknown>;
 type AuthProvider = string | (() => string | undefined);
 
-function allowPreviewFallback(): boolean {
-  return process.env.NODE_ENV !== "production" || process.env.ALLOW_PREVIEW_FALLBACK === "true";
-}
-
 function resolveAuth(authorization?: AuthProvider): string | undefined {
   return typeof authorization === "function" ? authorization() : authorization;
 }
@@ -57,7 +54,7 @@ export async function submitKlingSkillTask(
 
   const initialAuth = resolveAuth(authorization);
   if (!initialAuth || !process.env.KLING_API_BASE_URL) {
-    if (!allowPreviewFallback()) {
+    if (!isPreviewFallbackAllowed()) {
       throw new Error("Kling Skill credentials or KLING_API_BASE_URL are not configured in production.");
     }
     const outputPath = await createPlaceholderClip({
@@ -259,20 +256,12 @@ export function fillKlingSkillTemplate(template: string, values: SkillTemplateVa
   return JSON.parse(filled) as UnknownJson;
 }
 
-function parseBooleanEnv(value: string | undefined, fallback: boolean): boolean {
-  if (value === undefined || value === "") {
-    return fallback;
-  }
-  return value === "true" || value === "1" || value === "yes";
-}
-
 async function pollKlingSkillTask(
   baseUrl: string,
   taskId: string,
   authorization: AuthProvider
 ): Promise<string> {
-  const attempts = Number(process.env.KLING_POLL_ATTEMPTS ?? 120);
-  const intervalMs = Number(process.env.KLING_POLL_INTERVAL_MS ?? 5000);
+  const { attempts, intervalMs } = getVideoPollingConfig();
   const statusPath = process.env.KLING_SKILL_STATUS_PATH ?? "/v1/videos/{task_id}";
   const maxConsecutiveErrors = 8;
 

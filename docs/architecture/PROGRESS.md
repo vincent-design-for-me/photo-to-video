@@ -24,10 +24,20 @@
 - **Verification**: `npm run typecheck`, `npm test` (54/54).
 
 ### Batch 1 — Pure Domain Leaf (`lib/jobs/types.ts`), Cycle Elimination & Canonical Job DTOs
-- **Status**: Done
+- **Status**: Done (`eb5ec45`)
 - **Changes**:
   - Turned `lib/jobs/types.ts` into a 0-import pure leaf owning `WorkflowConfig`, `FrameJudgement`, `JobPatch`, `ClaimExecutionOptions`, `ClaimResult`, `PublicVideoJob`, `JobDetailPayload`, `toPublicJob`, `toJobDetailPayload`.
   - Eliminated all **9 circular dependencies** across `lib/jobs/` and `lib/db/`.
   - Removed duplicated `sanitizeJob` in API routes & `JobPage`, and duplicated job DTO types in `JobClient.tsx` and `workspace/types.ts`.
   - Exported `MAX_JOB_IMAGES = 6` in `lib/jobs/config.ts`.
 - **Verification**: `npm run typecheck`, `npm test` (55/55), AST cycle check = **0 cycles**.
+
+### Batch 2 — Centralized Env Config, Media Primitives, LLM Config Split & Concurrency
+- **Status**: Done
+- **Changes**:
+  - Created `lib/config/env.ts` unifying preview-fallback checks (5 copies), concurrency, video polling, stale thresholds, judge threshold, and boolean/int env parsers.
+  - Created `lib/media/mime.ts` + `lib/media/files.ts` unifying MIME inference, image extensions, upload limits, and data-URI reading.
+  - Split OpenAI-compatible `getLLMConfig` / `getJudgeLLMConfig` out of `lib/providers/geminiCompat.ts` into `lib/providers/llmConfig.ts` and migrated all callers.
+  - Moved `runWithConcurrency` into browser-safe `lib/async/concurrency.ts` and replaced inline worker pool in `useUploadJob.ts`.
+  - Added `lib/observability/errors.ts` (`formatErrorMessage`).
+- **Verification**: `npm run typecheck`, `npm test` (57/57).

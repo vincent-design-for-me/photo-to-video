@@ -1,3 +1,5 @@
+import { MAX_JOB_IMAGES } from "@/lib/jobs/config";
+import { BROWSER_ACCEPTED_IMAGE_TYPES } from "@/lib/media/mime";
 import {
   DEFAULT_INTERIOR_STYLE_ID,
   INTERIOR_STYLE_PROMPTS,
@@ -6,7 +8,7 @@ import {
 
 export { DEFAULT_INTERIOR_STYLE_ID };
 
-export const MAX_PHOTOS = 6;
+export const MAX_PHOTOS = MAX_JOB_IMAGES;
 
 export const ASPECT_RATIO_OPTIONS = [
   { value: "16:9", label: "16:9", hint: "Landscape" },
@@ -50,7 +52,7 @@ export const STYLE_OPTIONS = INTERIOR_STYLE_PROMPTS.map((s) => ({
   label: s.name,
 }));
 
-export const ACCEPTED_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
+export const ACCEPTED_TYPES = BROWSER_ACCEPTED_IMAGE_TYPES;
 
 const COUNT_WORDS = [
   "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",

@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import JobClient from "./JobClient";
 import { requireOwnedJob } from "@/lib/jobs/ownership";
 import { toJobDetailPayload } from "@/lib/jobs/types";
-import { getJudgeLLMConfig } from "@/lib/providers/geminiCompat";
+import { getJudgeLLMConfig } from "@/lib/providers/llmConfig";
 
 export default async function JobPage({
   params,

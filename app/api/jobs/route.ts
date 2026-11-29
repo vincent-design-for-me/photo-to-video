@@ -1,15 +1,17 @@
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
-import { isCloudMode } from "../../../lib/cloudflare/config";
-import { buildJobAsset, createJob, getJobsByUser } from "../../../lib/jobs/store";
-import { toPublicJob } from "../../../lib/jobs/types";
-import { requireAuthenticatedUserId } from "../../../lib/jobs/ownership";
+import { isCloudMode } from "@/lib/cloudflare/config";
+import { MAX_JOB_IMAGES } from "@/lib/jobs/config";
+import { buildJobAsset, createJob, getJobsByUser } from "@/lib/jobs/store";
+import { requireAuthenticatedUserId } from "@/lib/jobs/ownership";
 import {
   deleteFromStorage,
   storageKey,
   uploadBufferToStorage,
-} from "../../../lib/jobs/storage";
+} from "@/lib/jobs/storage";
+import { toPublicJob } from "@/lib/jobs/types";
+import { extensionForImage } from "@/lib/media/mime";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -83,8 +85,8 @@ async function handleDirectUploadCreate(request: Request, userId: string | undef
   if (!Array.isArray(files) || files.length === 0) {
     return new NextResponse("Upload at least one image", { status: 400 });
   }
-  if (files.length > 6) {
-    return new NextResponse("Upload a maximum of 6 images", { status: 400 });
+  if (files.length > MAX_JOB_IMAGES) {
+    return new NextResponse(`Upload a maximum of ${MAX_JOB_IMAGES} images`, { status: 400 });
   }
 
   const assets = [];
@@ -150,14 +152,14 @@ async function handleMultipartCreate(request: Request, userId: string | undefine
   }
 
   if (files.length === 0) return new NextResponse("Upload at least one image", { status: 400 });
-  if (files.length > 6) return new NextResponse("Upload a maximum of 6 images", { status: 400 });
+  if (files.length > MAX_JOB_IMAGES) return new NextResponse(`Upload a maximum of ${MAX_JOB_IMAGES} images`, { status: 400 });
 
   const jobId = randomUUID();
   const assets = [];
   const uploadedKeys: string[] = [];
 
   for (const [index, file] of files.entries()) {
-    const extension = extensionFor(file.name, file.type);
+    const extension = extensionForImage(file.name, file.type);
     const safeName = `source-${index + 1}${extension}`;
     const contentType = file.type || "image/jpeg";
     const buffer = Buffer.from(await file.arrayBuffer());
@@ -194,12 +196,4 @@ async function handleMultipartCreate(request: Request, userId: string | undefine
 
 function stringValue(value: FormDataEntryValue | null): string | undefined {
   return typeof value === "string" && value.length > 0 ? value : undefined;
-}
-
-function extensionFor(name: string, type: string): string {
-  const fromName = path.extname(name);
-  if (fromName) return fromName.toLowerCase();
-  if (type === "image/png") return ".png";
-  if (type === "image/webp") return ".webp";
-  return ".jpg";
 }

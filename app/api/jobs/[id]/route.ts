@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireOwnedJob } from "@/lib/jobs/ownership";
 import { toJobDetailPayload } from "@/lib/jobs/types";
-import { getJudgeLLMConfig } from "@/lib/providers/geminiCompat";
+import { getJudgeLLMConfig } from "@/lib/providers/llmConfig";
 
 export async function GET(_request: Request, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params;

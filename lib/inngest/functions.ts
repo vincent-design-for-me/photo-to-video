@@ -1,4 +1,6 @@
 import { NonRetriableError } from "inngest";
+import { getPipelineConcurrencyConfig, getVideoPollingConfig } from "../config/env";
+import { formatErrorMessage } from "../observability/errors";
 import { checkKlingClipTaskOnce } from "../providers/kling";
 import { getJob, mutateJob } from "../jobs/store";
 import {
@@ -16,9 +18,11 @@ import {
   jobVideoRequested,
 } from "./events";
 
-const IMAGE_BATCH_CONCURRENCY = Math.max(1, Number(process.env.IMAGE_PHASE_CONCURRENCY ?? 2));
-const VIDEO_BATCH_CONCURRENCY = Math.max(1, Number(process.env.VIDEO_PHASE_CONCURRENCY ?? 3));
-const QUEUE_GLOBAL_CONCURRENCY = Math.max(1, Number(process.env.INNGEST_JOB_CONCURRENCY ?? 5));
+const {
+  imagePhase: IMAGE_BATCH_CONCURRENCY,
+  videoPhase: VIDEO_BATCH_CONCURRENCY,
+  inngestGlobal: QUEUE_GLOBAL_CONCURRENCY,
+} = getPipelineConcurrencyConfig();
 
 function chunkIndices(total: number, batchSize: number): number[][] {
   const chunks: number[][] = [];
@@ -91,7 +95,7 @@ export const imagePhaseFunction = inngest.createFunction(
           } catch (error) {
             console.warn(
               `[inngest:judge] frame ${index} of job ${jobId} failed:`,
-              error instanceof Error ? error.message : String(error)
+              formatErrorMessage(error)
             );
           }
           return { index, judged: true };
@@ -134,11 +138,7 @@ export const videoPhaseFunction = inngest.createFunction(
       return { clipCount: job.sourceImages.length };
     });
 
-    const maxPolls = Math.max(1, Number(process.env.KLING_POLL_ATTEMPTS ?? 120));
-    const pollIntervalSec = Math.max(
-      5,
-      Math.round(Number(process.env.KLING_POLL_INTERVAL_MS ?? 5000) / 1000)
-    );
+    const { attempts: maxPolls, intervalSeconds: pollIntervalSec } = getVideoPollingConfig();
 
     for (const batch of chunkIndices(clipCount, VIDEO_BATCH_CONCURRENCY)) {
       await Promise.all(

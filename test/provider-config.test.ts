@@ -1,6 +1,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildGeminiGenerateContentUrl, getImageGenerationConfig, getJudgeLLMConfig, readGeminiJsonResponse } from "../lib/providers/geminiCompat";
+import { buildGeminiGenerateContentUrl, getImageGenerationConfig, readGeminiJsonResponse } from "../lib/providers/geminiCompat";
+import { getJudgeLLMConfig, getLLMConfig } from "../lib/providers/llmConfig";
+import {
+  getJobStaleThresholds,
+  getJudgeThreshold,
+  getPipelineConcurrencyConfig,
+  getVideoPollingConfig,
+  isPreviewFallbackAllowed,
+  parseBooleanEnv,
+  parsePositiveIntEnv,
+} from "../lib/config/env";
+import { extensionForImage, inferImageMimeType, inferVideoMimeType } from "../lib/media/mime";
 import { buildKlingAuthorization, createKlingJwt, describeKlingJwt } from "../lib/providers/klingAuth";
 import { buildKlingSkillRequestBody, fillKlingSkillTemplate } from "../lib/providers/klingSkill";
 import {
@@ -322,4 +333,50 @@ test("Novart video polling handles in-progress status, /results fallback, and te
       )
   });
   assert.deepEqual(failCheck, { status: "failed", error: "moderation rejected" });
+});
+
+test("centralized env config parsers enforce bounds and preview fallback rules", () => {
+  assert.equal(parsePositiveIntEnv(undefined, 5), 5);
+  assert.equal(parsePositiveIntEnv("0", 5), 5);
+  assert.equal(parsePositiveIntEnv("abc", 5), 5);
+  assert.equal(parsePositiveIntEnv("3.9", 5), 3);
+
+  assert.equal(parseBooleanEnv("on", false), true);
+  assert.equal(parseBooleanEnv("off", true), false);
+  assert.equal(parseBooleanEnv("", true), true);
+
+  assert.equal(isPreviewFallbackAllowed({ NODE_ENV: "development" }), true);
+  assert.equal(isPreviewFallbackAllowed({ NODE_ENV: "development", ALLOW_PREVIEW_FALLBACK: "false" }), false);
+  assert.equal(isPreviewFallbackAllowed({ NODE_ENV: "production" }), false);
+  assert.equal(isPreviewFallbackAllowed({ NODE_ENV: "production", ALLOW_PREVIEW_FALLBACK: "true" }), true);
+
+  assert.deepEqual(getPipelineConcurrencyConfig({}), {
+    imagePhase: 2,
+    videoPhase: 3,
+    inngestGlobal: 5,
+    judge: 2,
+    ffmpegConcurrency: 2,
+    ffmpegThreads: 2,
+    ffmpegTimeoutMs: 180_000,
+  });
+  assert.deepEqual(getVideoPollingConfig({ KLING_POLL_ATTEMPTS: "10", KLING_POLL_INTERVAL_MS: "2000" }), {
+    attempts: 10,
+    intervalMs: 2000,
+    intervalSeconds: 5,
+  });
+  assert.equal(getJudgeThreshold({ JUDGE_THRESHOLD: "82" }), 82);
+  assert.equal(getJobStaleThresholds({}).runningMs, 10 * 60 * 1000);
+  assert.equal(getLLMConfig({ LLM_BASE_URL: "https://llm.example/", LLM_API_KEY: "k" })?.model, "gpt-5.4");
+});
+
+test("media MIME and extension helpers normalize filenames and types", () => {
+  assert.equal(inferImageMimeType("/tmp/frame.PNG"), "image/png");
+  assert.equal(inferImageMimeType("room.webp"), "image/webp");
+  assert.equal(inferImageMimeType("photo.heic"), "image/heic");
+  assert.equal(inferImageMimeType("photo.jpg"), "image/jpeg");
+  assert.equal(inferVideoMimeType("clip.webm"), "video/webm");
+  assert.equal(inferVideoMimeType("clip.mp4"), "video/mp4");
+  assert.equal(extensionForImage("living.png", "image/jpeg"), ".png");
+  assert.equal(extensionForImage("upload", "image/webp"), ".webp");
+  assert.equal(extensionForImage("bad.extensiontoolong", "image/heic"), ".heic");
 });

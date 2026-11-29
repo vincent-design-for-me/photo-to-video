@@ -1,7 +1,9 @@
 import path from "node:path";
-import { access, mkdir, rm, unlink } from "node:fs/promises";
+import { mkdir, rm, unlink } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
-import { runWithConcurrency } from "../http/fetchWithRetry";
+import { runWithConcurrency } from "../async/concurrency";
+import { getPipelineConcurrencyConfig } from "../config/env";
+import { fileExists } from "../media/files";
 import { renderFinalVideo } from "../video/ffmpeg";
 import { generateInteriorFrame, generateNanoBananaPromptForImage } from "../providers/nanoBanana";
 import {
@@ -19,24 +21,12 @@ import { downloadFromStorage, uploadToStorage, storageKey } from "./storage";
 import { DEFAULT_WORKFLOW_CONFIG } from "./config";
 import type { VideoJob } from "./types";
 
-const IMAGE_PHASE_CONCURRENCY = Math.max(1, Number(process.env.IMAGE_PHASE_CONCURRENCY ?? 2));
-const VIDEO_PHASE_CONCURRENCY = Math.max(1, Number(process.env.VIDEO_PHASE_CONCURRENCY ?? 3));
-
 export function buildNanoBananaPrompt(styleIdOrPrompt: string): string {
   return getInteriorStylePrompt(styleIdOrPrompt).imagePrompt;
 }
 
 export function buildKlingMotionPrompt(motion: string): string {
   return `transform from image one to image two with dramatic sound effect when the scene changes with Morph Transition. ${motion}`;
-}
-
-async function fileExists(filePath: string): Promise<boolean> {
-  try {
-    await access(filePath);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 async function resolveLocalSourceImage(job: VideoJob, index: number, workDir = job.rootDir): Promise<string> {
@@ -94,7 +84,7 @@ export async function runImagePhase(jobId: string): Promise<void> {
     const localSourcePaths = new Array<string>(job.sourceImages.length);
     const errors: Array<{ index: number; error: unknown }> = [];
 
-    await runWithConcurrency(indices, IMAGE_PHASE_CONCURRENCY, async (index) => {
+    await runWithConcurrency(indices, getPipelineConcurrencyConfig().imagePhase, async (index) => {
       try {
         const sourceLocalPath = await resolveLocalSourceImage(job, index, workDir);
         localSourcePaths[index] = sourceLocalPath;
@@ -222,7 +212,7 @@ export async function runVideoPhase(jobId: string): Promise<void> {
     const localClipPaths = new Array<string>(job.sourceImages.length);
     const errors: Array<{ index: number; error: unknown }> = [];
 
-    await runWithConcurrency(indices, VIDEO_PHASE_CONCURRENCY, async (index) => {
+    await runWithConcurrency(indices, getPipelineConcurrencyConfig().videoPhase, async (index) => {
       try {
         const localClipPath = path.join(workDir, "clips", `clip-${index + 1}.mp4`);
 

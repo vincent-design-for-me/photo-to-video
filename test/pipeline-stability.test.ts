@@ -4,7 +4,8 @@ import { rm } from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import nextConfig from "../next.config";
-import { fetchWithRetry, runWithConcurrency } from "../lib/http/fetchWithRetry";
+import { runWithConcurrency } from "../lib/async/concurrency";
+import { fetchWithRetry } from "../lib/http/fetchWithRetry";
 import { pollKlingTask } from "../lib/providers/kling";
 import { hasActiveFrameRegeneration, isJobRunningStale, isTimestampStale } from "../lib/jobs/stale";
 import {

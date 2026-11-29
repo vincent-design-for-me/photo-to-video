@@ -1,6 +1,8 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { getVideoPollingConfig, isPreviewFallbackAllowed, parseBooleanEnv } from "../config/env";
 import { DEFAULT_RETRYABLE_STATUSES, fetchWithRetry, isTransientFetchError } from "../http/fetchWithRetry";
+import { readImageAsDataUri } from "../media/files";
 import { createPlaceholderClip } from "../video/ffmpeg";
 
 export type NovartVideoClipInput = {
@@ -65,18 +67,12 @@ const IN_PROGRESS_STATUSES = new Set([
   "created"
 ]);
 
-function allowPreviewFallback(): boolean {
-  return process.env.NODE_ENV !== "production" || process.env.ALLOW_PREVIEW_FALLBACK === "true";
-}
-
 function parseAudioFlag(env: Record<string, string | undefined>): boolean {
-  const sound = env.KLING_SOUND?.trim().toLowerCase();
-  if (sound) {
-    return !["off", "false", "0", "no"].includes(sound);
+  if (env.KLING_SOUND?.trim()) {
+    return parseBooleanEnv(env.KLING_SOUND, true);
   }
-  const nativeAudio = env.KLING_NATIVE_AUDIO?.trim().toLowerCase();
-  if (nativeAudio) {
-    return ["true", "1", "yes", "on"].includes(nativeAudio);
+  if (env.KLING_NATIVE_AUDIO?.trim()) {
+    return parseBooleanEnv(env.KLING_NATIVE_AUDIO, true);
   }
   return true;
 }
@@ -292,7 +288,7 @@ export async function submitNovartVideoTask(
 
   const config = getNovartVideoConfig();
   if (!config) {
-    if (!allowPreviewFallback()) {
+    if (!isPreviewFallbackAllowed()) {
       throw new Error(
         "Novart video credentials or base URL are not configured in production. Set KLING_API_BASE_URL/KLING_API_KEY (or IMAGE_BASE_URL/IMAGE_API_KEY)."
       );
@@ -306,8 +302,8 @@ export async function submitNovartVideoTask(
   }
 
   const [firstFrameDataUri, lastFrameDataUri] = await Promise.all([
-    readFrameAsDataUri(input.firstFramePath),
-    readFrameAsDataUri(input.lastFramePath)
+    readImageAsDataUri(input.firstFramePath),
+    readImageAsDataUri(input.lastFramePath)
   ]);
 
   const requestBody = buildNovartVideoRequestBody({
@@ -474,8 +470,9 @@ export async function pollNovartVideoTask(
   taskId: string,
   options: PollNovartVideoOptions = {}
 ): Promise<string> {
-  const attempts = options.attempts ?? Number(process.env.KLING_POLL_ATTEMPTS ?? 120);
-  const intervalMs = options.intervalMs ?? Number(process.env.KLING_POLL_INTERVAL_MS ?? 5000);
+  const polling = getVideoPollingConfig();
+  const attempts = options.attempts ?? polling.attempts;
+  const intervalMs = options.intervalMs ?? polling.intervalMs;
   const maxConsecutiveErrors = options.maxConsecutiveErrors ?? 8;
   const sleepFn = options.sleepImpl ?? ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)));
 
@@ -555,13 +552,6 @@ export async function generateNovartVideoClip(input: NovartVideoClipInput): Prom
 
   const videoUrl = await pollNovartVideoTask(submission.taskId);
   return downloadNovartVideo(videoUrl, input.outputPath);
-}
-
-async function readFrameAsDataUri(filePath: string): Promise<string> {
-  const data = await readFile(filePath);
-  const ext = path.extname(filePath).toLowerCase();
-  const mime = ext === ".png" ? "image/png" : ext === ".webp" ? "image/webp" : "image/jpeg";
-  return `data:${mime};base64,${data.toString("base64")}`;
 }
 
 function resolveUrlAgainstBase(rawUrl: string, baseUrl: string): string {

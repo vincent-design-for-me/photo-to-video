@@ -1,5 +1,6 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { getVideoPollingConfig, isPreviewFallbackAllowed } from "../config/env";
 import { DEFAULT_RETRYABLE_STATUSES, fetchWithRetry, isTransientFetchError } from "../http/fetchWithRetry";
 import { createPlaceholderClip } from "../video/ffmpeg";
 import { buildKlingAuthorization } from "./klingAuth";
@@ -33,10 +34,6 @@ export type KlingPollStepResult =
   | { status: "succeed"; videoUrl: string }
   | { status: "failed"; error: string };
 
-function allowPreviewFallback(): boolean {
-  return process.env.NODE_ENV !== "production" || process.env.ALLOW_PREVIEW_FALLBACK === "true";
-}
-
 function getFreshKlingAuthorization(): string | undefined {
   return buildKlingAuthorization({
     apiKey: process.env.KLING_API_KEY,
@@ -65,7 +62,7 @@ export async function submitKlingClipTask(
   const initialAuth = getFreshKlingAuthorization();
 
   if (!initialAuth || !process.env.KLING_API_BASE_URL) {
-    if (!allowPreviewFallback()) {
+    if (!isPreviewFallbackAllowed()) {
       throw new Error(
         "Kling credentials or KLING_API_BASE_URL are not configured in production."
       );
@@ -260,8 +257,9 @@ export async function pollKlingTask(
   authorization: string | (() => string | undefined),
   options: PollKlingOptions = {}
 ): Promise<string> {
-  const attempts = options.attempts ?? Number(process.env.KLING_POLL_ATTEMPTS ?? 120);
-  const intervalMs = options.intervalMs ?? Number(process.env.KLING_POLL_INTERVAL_MS ?? 5000);
+  const polling = getVideoPollingConfig();
+  const attempts = options.attempts ?? polling.attempts;
+  const intervalMs = options.intervalMs ?? polling.intervalMs;
   const maxConsecutiveErrors = options.maxConsecutiveErrors ?? 8;
   const fetchFn = options.fetchImpl ?? fetch;
   const sleepFn = options.sleepImpl ?? ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)));

@@ -1,8 +1,11 @@
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { isPreviewFallbackAllowed } from "../config/env";
 import { fetchWithRetry } from "../http/fetchWithRetry";
-import { buildGeminiGenerateContentUrl, extractGeminiInlineImageData, getImageGenerationConfig, getLLMConfig, readGeminiJsonResponse } from "./geminiCompat";
+import { inferImageMimeType } from "../media/mime";
+import { buildGeminiGenerateContentUrl, extractGeminiInlineImageData, getImageGenerationConfig, readGeminiJsonResponse } from "./geminiCompat";
 import type { ImageGenerationConfig } from "./geminiCompat";
+import { getLLMConfig } from "./llmConfig";
 
 type GenerateInteriorFrameInput = {
   jobId: string;
@@ -13,16 +16,12 @@ type GenerateInteriorFrameInput = {
   outputPath: string;
 };
 
-function allowPreviewFallback(): boolean {
-  return process.env.NODE_ENV !== "production" || process.env.ALLOW_PREVIEW_FALLBACK === "true";
-}
-
 export async function generateInteriorFrame(input: GenerateInteriorFrameInput): Promise<string> {
   await mkdir(path.dirname(input.outputPath), { recursive: true });
   const config = getImageGenerationConfig();
 
   if (!config.apiKey) {
-    if (!allowPreviewFallback()) {
+    if (!isPreviewFallbackAllowed()) {
       throw new Error("IMAGE_API_KEY is not configured in production.");
     }
     await copyFile(input.sourceImagePath, input.outputPath);
@@ -30,7 +29,7 @@ export async function generateInteriorFrame(input: GenerateInteriorFrameInput): 
   }
 
   const imageData = await readFile(input.sourceImagePath);
-  const mimeType = inferMimeType(input.sourceImagePath);
+  const mimeType = inferImageMimeType(input.sourceImagePath);
 
   if (config.baseUrl) {
     if (config.format === "openai-images") {
@@ -189,7 +188,7 @@ type GenerateNanoBananaPromptInput = {
 
 export async function generateNanoBananaPromptForImage(input: GenerateNanoBananaPromptInput): Promise<string> {
   const imageData = await readFile(input.sourceImagePath);
-  const mimeType = inferMimeType(input.sourceImagePath);
+  const mimeType = inferImageMimeType(input.sourceImagePath);
   const base64Data = imageData.toString("base64");
 
   const llm = getLLMConfig();
@@ -269,11 +268,4 @@ function extractNanoBananaPrompt(text: string): string {
     }
   }
   return text.trim();
-}
-
-function inferMimeType(filePath: string): string {
-  const ext = path.extname(filePath).toLowerCase();
-  if (ext === ".png") return "image/png";
-  if (ext === ".webp") return "image/webp";
-  return "image/jpeg";
 }

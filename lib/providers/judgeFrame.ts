@@ -1,12 +1,10 @@
-import { readFile } from "node:fs/promises";
-import path from "node:path";
+import { DEFAULT_JUDGE_THRESHOLD } from "../config/env";
 import { fetchWithRetry } from "../http/fetchWithRetry";
 import type { FrameJudgement } from "../jobs/types";
-import { getJudgeLLMConfig } from "./geminiCompat";
+import { readImageAsDataUri } from "../media/files";
+import { getJudgeLLMConfig } from "./llmConfig";
 
 export type { FrameJudgement };
-
-const DEFAULT_THRESHOLD = 70;
 
 const JUDGE_SYSTEM_PROMPT = `You are a STRICT quality-control judge for an AI interior-restyling product used for real-estate listings, where the video must HONESTLY represent the real property. A beautiful image that depicts a DIFFERENT room than the original is a FAILURE, not a success.
 
@@ -42,18 +40,6 @@ Respond with ONLY a JSON object — no markdown, no code fences, no prose — of
   "rationale": "<one or two sentences>"
 }`;
 
-function inferMimeType(filePath: string): string {
-  const ext = path.extname(filePath).toLowerCase();
-  if (ext === ".png") return "image/png";
-  if (ext === ".webp") return "image/webp";
-  return "image/jpeg";
-}
-
-async function toDataUri(filePath: string): Promise<string> {
-  const data = await readFile(filePath);
-  return `data:${inferMimeType(filePath)};base64,${data.toString("base64")}`;
-}
-
 /** Pull the first balanced JSON object out of a model response that may be fenced. */
 function parseJudgeJson(raw: string): Record<string, unknown> {
   const start = raw.indexOf("{");
@@ -83,10 +69,10 @@ export async function judgeFrame(input: JudgeFrameInput): Promise<FrameJudgement
     throw new Error("Judge LLM is not configured. Set LLM_BASE_URL/LLM_API_KEY (and optionally JUDGE_MODEL) in .env.local.");
   }
 
-  const threshold = input.threshold ?? DEFAULT_THRESHOLD;
+  const threshold = input.threshold ?? DEFAULT_JUDGE_THRESHOLD;
   const [beforeUri, afterUri] = await Promise.all([
-    toDataUri(input.beforeImagePath),
-    toDataUri(input.afterImagePath),
+    readImageAsDataUri(input.beforeImagePath),
+    readImageAsDataUri(input.afterImagePath),
   ]);
 
   const response = await fetchWithRetry(

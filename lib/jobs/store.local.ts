@@ -1,11 +1,10 @@
 import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
+import { getJobStaleThresholds } from "../config/env";
 import { DEFAULT_WORKFLOW_CONFIG } from "./config";
 import { getInteriorStylePrompt } from "../prompts/interiorStyles";
 import {
-  DEFAULT_STALE_REGEN_MS,
-  DEFAULT_STALE_RUNNING_MS,
   hasActiveFrameRegeneration,
   isJobRunningStale,
   isTimestampStale,
@@ -168,8 +167,9 @@ export async function claimJobExecution(
   jobId: string,
   options: ClaimExecutionOptions
 ): Promise<ClaimResult> {
-  const staleAfterMs = options.staleAfterMs ?? Number(process.env.JOB_STALE_RUNNING_MS ?? DEFAULT_STALE_RUNNING_MS);
-  const regenStaleMs = Number(process.env.JOB_STALE_REGEN_MS ?? DEFAULT_STALE_REGEN_MS);
+  const thresholds = getJobStaleThresholds();
+  const staleAfterMs = options.staleAfterMs ?? thresholds.runningMs;
+  const regenStaleMs = thresholds.regenMs;
   let rejectionReason: string | undefined;
 
   const updated = await mutateJob(jobId, (current) => {
@@ -216,7 +216,7 @@ export async function claimFrameRegeneration(
   appendText: string,
   options?: { staleAfterMs?: number }
 ): Promise<ClaimResult> {
-  const staleAfterMs = options?.staleAfterMs ?? Number(process.env.JOB_STALE_REGEN_MS ?? DEFAULT_STALE_REGEN_MS);
+  const staleAfterMs = options?.staleAfterMs ?? getJobStaleThresholds().regenMs;
   let rejectionReason: string | undefined;
 
   const updated = await mutateJob(jobId, (current) => {
