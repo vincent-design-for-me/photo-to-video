@@ -1,6 +1,5 @@
 import { drizzle, type AnyD1Database, type DrizzleD1Database } from "drizzle-orm/d1";
-import { getD1Config } from "../cloudflare/config";
-import { getD1Database, type D1DatabaseLike } from "../cloudflare/d1";
+import { getD1Database, type D1DatabaseLike, type D1HttpDatabase } from "../cloudflare/d1";
 import { schema } from "./schema";
 
 export type AppDb = DrizzleD1Database<typeof schema>;
@@ -13,17 +12,16 @@ export function createDrizzleD1(client: D1DatabaseLike): AppDb {
   return drizzle(client as unknown as AnyD1Database, { schema });
 }
 
-let cachedDb: AppDb | null = null;
-let cachedKey = "";
+const drizzleCache = new WeakMap<D1HttpDatabase, AppDb>();
 
 export function getDb(): AppDb {
-  const cfg = getD1Config();
-  const key = `${cfg.accountId}:${cfg.databaseId}:${cfg.apiToken.slice(0, 8)}`;
-  if (!cachedDb || cachedKey !== key) {
-    cachedDb = createDrizzleD1(getD1Database());
-    cachedKey = key;
+  const d1 = getD1Database();
+  let db = drizzleCache.get(d1);
+  if (!db) {
+    db = createDrizzleD1(d1);
+    drizzleCache.set(d1, db);
   }
-  return cachedDb;
+  return db;
 }
 
 export * from "./schema";

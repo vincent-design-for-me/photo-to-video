@@ -16,9 +16,12 @@ export type D1Result<T = Record<string, unknown>> = {
   meta: D1ResultMeta;
 };
 
-type D1ApiResponse<T = Record<string, unknown>> = {
+type D1BaseResponse = {
   success: boolean;
   errors?: Array<{ code?: number; message?: string }>;
+};
+
+type D1ApiResponse<T = Record<string, unknown>> = D1BaseResponse & {
   result?: Array<{
     results?: T[];
     success?: boolean;
@@ -26,9 +29,7 @@ type D1ApiResponse<T = Record<string, unknown>> = {
   }>;
 };
 
-type D1RawApiResponse = {
-  success: boolean;
-  errors?: Array<{ code?: number; message?: string }>;
+type D1RawApiResponse = D1BaseResponse & {
   result?: Array<{
     results?: {
       columns?: string[];
@@ -130,10 +131,15 @@ export class D1HttpDatabase implements D1DatabaseLike {
     return new D1HttpPreparedStatement(this, sql);
   }
 
-  async queryOne<T = Record<string, unknown>>(sql: string, params: unknown[] = []): Promise<D1Result<T>> {
-    const normalizedParams = params.map(normalizeD1Param);
+  async #postD1<TPayload extends D1BaseResponse>(
+    endpoint: string,
+    sql: string,
+    params: unknown[],
+    label: string,
+    errorPrefix: string
+  ): Promise<TPayload> {
     const response = await fetchWithRetry(
-      this.#endpoint,
+      endpoint,
       {
         method: "POST",
         headers: {
@@ -142,7 +148,7 @@ export class D1HttpDatabase implements D1DatabaseLike {
         },
         body: JSON.stringify({
           sql,
-          params: normalizedParams,
+          params: params.map(normalizeD1Param),
         }),
       },
       {
@@ -150,18 +156,30 @@ export class D1HttpDatabase implements D1DatabaseLike {
         maxAttempts: 3,
         baseDelayMs: 400,
         maxDelayMs: 4000,
-        label: "cloudflare:d1",
+        label,
         fetchImpl: this.#fetchImpl,
       }
     );
 
-    const payload = (await response.json().catch(() => null)) as D1ApiResponse<T> | null;
+    const payload = (await response.json().catch(() => null)) as TPayload | null;
     if (!response.ok || !payload?.success) {
       const errText =
         payload?.errors?.map((e) => `${e.code ?? ""}: ${e.message ?? "unknown"}`).join("; ") ||
         `HTTP ${response.status}`;
-      throw new Error(`Cloudflare D1 query failed: ${errText}`);
+      throw new Error(`${errorPrefix}: ${errText}`);
     }
+
+    return payload;
+  }
+
+  async queryOne<T = Record<string, unknown>>(sql: string, params: unknown[] = []): Promise<D1Result<T>> {
+    const payload = await this.#postD1<D1ApiResponse<T>>(
+      this.#endpoint,
+      sql,
+      params,
+      "cloudflare:d1",
+      "Cloudflare D1 query failed"
+    );
 
     const first = payload.result?.[0];
     return {
@@ -176,37 +194,13 @@ export class D1HttpDatabase implements D1DatabaseLike {
     params: unknown[] = [],
     options?: { columnNames?: boolean }
   ): Promise<T[]> {
-    const normalizedParams = params.map(normalizeD1Param);
-    const response = await fetchWithRetry(
+    const payload = await this.#postD1<D1RawApiResponse>(
       this.#rawEndpoint,
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${this.#apiToken}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          sql,
-          params: normalizedParams,
-        }),
-      },
-      {
-        timeoutMs: 20_000,
-        maxAttempts: 3,
-        baseDelayMs: 400,
-        maxDelayMs: 4000,
-        label: "cloudflare:d1:raw",
-        fetchImpl: this.#fetchImpl,
-      }
+      sql,
+      params,
+      "cloudflare:d1:raw",
+      "Cloudflare D1 raw query failed"
     );
-
-    const payload = (await response.json().catch(() => null)) as D1RawApiResponse | null;
-    if (!response.ok || !payload?.success) {
-      const errText =
-        payload?.errors?.map((e) => `${e.code ?? ""}: ${e.message ?? "unknown"}`).join("; ") ||
-        `HTTP ${response.status}`;
-      throw new Error(`Cloudflare D1 raw query failed: ${errText}`);
-    }
 
     const first = payload.result?.[0];
     const rows = first?.results?.rows ?? [];

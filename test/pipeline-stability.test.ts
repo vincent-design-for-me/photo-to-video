@@ -8,13 +8,10 @@ import { runWithConcurrency } from "../lib/async/concurrency";
 import { fetchWithRetry } from "../lib/http/fetchWithRetry";
 import { pollKlingTask } from "../lib/providers/kling";
 import { hasActiveFrameRegeneration, isJobRunningStale, isTimestampStale } from "../lib/jobs/stale";
-import {
-  claimFrameRegeneration,
-  claimJobExecution,
-  createJob,
-  getJob,
-  mutateJob,
-} from "../lib/jobs/store.local";
+import { computeOutputDimensions, createJobStore } from "../lib/jobs/store";
+import { localJobRepository } from "../lib/jobs/store.local";
+
+const localStore = createJobStore(() => localJobRepository);
 
 const noSleep = async () => {};
 
@@ -177,12 +174,19 @@ test("stale helpers detect orphaned running jobs and active frame regenerations"
   );
 });
 
+test("computeOutputDimensions calculates exact dimensions across aspect ratios and resolutions", () => {
+  assert.deepEqual(computeOutputDimensions("9:16", "1080p"), { outputWidth: 1080, outputHeight: 1920 });
+  assert.deepEqual(computeOutputDimensions("16:9", "720p"), { outputWidth: 1280, outputHeight: 720 });
+  assert.deepEqual(computeOutputDimensions("1:1", "4k"), { outputWidth: 2160, outputHeight: 2160 });
+  assert.deepEqual(computeOutputDimensions("3:4", "1080p"), { outputWidth: 1080, outputHeight: 1440 });
+});
+
 test("atomic job claim prevents double-run, reclaims stale runs, and keeps concurrent frame regens isolated", async () => {
   const jobId = `test-stability-${randomUUID()}`;
   const jobDir = path.join(process.cwd(), ".data", "jobs", jobId);
 
   try {
-    await createJob(
+    await localStore.createJob(
       [
         { name: "a.jpg", path: "/tmp/a.jpg", size: 100, type: "image/jpeg" },
         { name: "b.jpg", path: "/tmp/b.jpg", size: 100, type: "image/jpeg" },
@@ -192,13 +196,13 @@ test("atomic job claim prevents double-run, reclaims stale runs, and keeps concu
 
     // Concurrent claims on a queued job: exactly one wins.
     const [first, second] = await Promise.all([
-      claimJobExecution(jobId, { allowedStatuses: ["queued", "failed"], allowStaleRunning: true }),
-      claimJobExecution(jobId, { allowedStatuses: ["queued", "failed"], allowStaleRunning: true }),
+      localStore.claimJobExecution(jobId, { allowedStatuses: ["queued", "failed"], allowStaleRunning: true }),
+      localStore.claimJobExecution(jobId, { allowedStatuses: ["queued", "failed"], allowStaleRunning: true }),
     ]);
     assert.equal(Number(first.claimed) + Number(second.claimed), 1);
 
     // Stale running job can be reclaimed.
-    const reclaimed = await claimJobExecution(jobId, {
+    const reclaimed = await localStore.claimJobExecution(jobId, {
       allowedStatuses: ["queued", "failed"],
       allowStaleRunning: true,
       staleAfterMs: 0,
@@ -206,7 +210,7 @@ test("atomic job claim prevents double-run, reclaims stale runs, and keeps concu
     assert.equal(reclaimed.claimed, true);
 
     // Transition to awaiting_review with completed frames.
-    await mutateJob(jobId, (job) => ({
+    await localStore.mutateJob(jobId, (job) => ({
       status: "awaiting_review",
       generatedFrames: ["/tmp/f1.png", "/tmp/f2.png"],
       framePrompts: ["prompt 0", "prompt 1"],
@@ -215,9 +219,9 @@ test("atomic job claim prevents double-run, reclaims stale runs, and keeps concu
 
     // Concurrent regenerations on DIFFERENT frames both succeed without clobbering each other.
     const [regen0, regen1, dupRegen0] = await Promise.all([
-      claimFrameRegeneration(jobId, 0, "brighter lighting"),
-      claimFrameRegeneration(jobId, 1, "blue rug"),
-      claimFrameRegeneration(jobId, 0, "duplicate click"),
+      localStore.claimFrameRegeneration(jobId, 0, "brighter lighting"),
+      localStore.claimFrameRegeneration(jobId, 1, "blue rug"),
+      localStore.claimFrameRegeneration(jobId, 0, "duplicate click"),
     ]);
 
     assert.equal(regen0.claimed, true);
@@ -225,14 +229,14 @@ test("atomic job claim prevents double-run, reclaims stale runs, and keeps concu
     assert.equal(dupRegen0.claimed, false);
 
     // Approve is blocked while any frame regeneration is active.
-    const blockedApprove = await claimJobExecution(jobId, {
+    const blockedApprove = await localStore.claimJobExecution(jobId, {
       allowedStatuses: ["awaiting_review"],
       requireNoActiveFrameRegen: true,
     });
     assert.equal(blockedApprove.claimed, false);
     assert.match(blockedApprove.reason ?? "", /still regenerating/i);
 
-    const latest = await getJob(jobId);
+    const latest = await localStore.getJob(jobId);
     assert.ok(latest);
     assert.match(latest.framePrompts?.[0] ?? "", /brighter lighting/);
     assert.match(latest.framePrompts?.[1] ?? "", /blue rug/);
@@ -240,9 +244,9 @@ test("atomic job claim prevents double-run, reclaims stale runs, and keeps concu
     assert.equal(latest.steps.find((s) => s.id === "image-1")?.status, "running");
 
     // Partial mutation on frameJudgements does NOT clobber concurrent status transitions.
-    await mutateJob(jobId, () => ({ status: "running" }));
-    await mutateJob(jobId, () => ({ frameJudgements: [null, null] }));
-    const afterJudge = await getJob(jobId);
+    await localStore.mutateJob(jobId, () => ({ status: "running" }));
+    await localStore.mutateJob(jobId, () => ({ frameJudgements: [null, null] }));
+    const afterJudge = await localStore.getJob(jobId);
     assert.equal(afterJudge?.status, "running");
   } finally {
     await rm(jobDir, { recursive: true, force: true });

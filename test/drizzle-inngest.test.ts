@@ -12,8 +12,10 @@ import {
   jobVideoRequested,
 } from "../lib/inngest/events";
 import { inngestFunctions } from "../lib/inngest/functions";
+import { rm } from "node:fs/promises";
 import { DEFAULT_WORKFLOW_CONFIG } from "../lib/jobs/config";
-import { rowToJob } from "../lib/jobs/store.d1";
+import { createJobStore } from "../lib/jobs/store";
+import { createD1JobRepository, rowToJob } from "../lib/jobs/store.d1";
 
 /**
  * In-memory mock of Cloudflare D1 REST API (`/query` and `/raw`) backed by Node's
@@ -197,6 +199,57 @@ test("Drizzle ORM works end-to-end over D1HttpDatabase with JSON columns and CAS
   assert.equal(hydrated.id, "job-drizzle-1");
   assert.equal(hydrated.status, "running");
   assert.deepEqual(hydrated.generatedFrames, ["job-drizzle-1/generated/frame-1.png"]);
+});
+
+test("unified job store runs full lifecycle over D1JobRepository with CAS mutations", async () => {
+  const { mockFetch } = await createSqliteBackedD1Fetch();
+  const d1 = new D1HttpDatabase(
+    { accountId: "acc", databaseId: "db", apiToken: "tok" },
+    { fetchImpl: mockFetch }
+  );
+  const db = createDrizzleD1(d1);
+  const d1Store = createJobStore(() => createD1JobRepository(() => db));
+  const jobId = "job-d1-store-e2e";
+
+  try {
+    const created = await d1Store.createJob(
+      [
+        { name: "room1.jpg", path: `${jobId}/source/source-1.jpg`, size: 420, type: "image/jpeg" },
+        { name: "room2.jpg", path: `${jobId}/source/source-2.jpg`, size: 512, type: "image/jpeg" },
+      ],
+      jobId,
+      "japandi",
+      "16:9",
+      "720p",
+      ["brighter window", ""]
+    );
+    assert.equal(created.status, "queued");
+    assert.equal(created.config.outputWidth, 1280);
+    assert.equal(created.config.outputHeight, 720);
+    assert.equal(created.steps.length, 7); // 2 prompt + 2 image + 2 video + 1 render
+
+    const claimed = await d1Store.claimJobExecution(jobId, { allowedStatuses: ["queued"] });
+    assert.equal(claimed.claimed, true);
+    assert.equal(claimed.job?.status, "running");
+
+    const duplicate = await d1Store.claimJobExecution(jobId, { allowedStatuses: ["queued"] });
+    assert.equal(duplicate.claimed, false);
+    assert.match(duplicate.reason ?? "", /already running/i);
+
+    await d1Store.updateJobStep(jobId, "image", 0, "complete", `${jobId}/generated/frame-1.png`);
+    await d1Store.mutateJob(jobId, () => ({
+      status: "awaiting_review",
+      generatedFrames: [`${jobId}/generated/frame-1.png`, `${jobId}/generated/frame-2.png`],
+      framePrompts: ["p0", "p1"],
+    }));
+
+    const regen = await d1Store.claimFrameRegeneration(jobId, 0, "add oak bench");
+    assert.equal(regen.claimed, true);
+    assert.match(regen.job?.framePrompts?.[0] ?? "", /add oak bench/);
+    assert.equal(regen.job?.reviewDecisions?.length, 1);
+  } finally {
+    await rm(path.join("/tmp", jobId), { recursive: true, force: true });
+  }
 });
 
 test("isInngestConfigured detects cloud event key and local dev server flags", () => {

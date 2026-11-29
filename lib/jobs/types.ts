@@ -139,6 +139,23 @@ export type ClaimResult = {
   reason?: string;
 };
 
+/**
+ * Narrow persistence adapter implemented by Cloudflare D1 (`store.d1.ts`)
+ * and local filesystem JSON storage (`store.local.ts`). All job construction
+ * and state-machine rules live once in `lib/jobs/store.ts`.
+ */
+export type JobRepository = {
+  ensureJobDirs(jobId: string): Promise<string>;
+  getJob(jobId: string): Promise<VideoJob | null>;
+  writeJob(job: VideoJob): Promise<void>;
+  mutateJob(
+    jobId: string,
+    updater: (current: VideoJob) => JobPatch | null
+  ): Promise<VideoJob | null>;
+  buildJobAsset(filePath: string, name: string, type: string, size?: number): Promise<JobAsset>;
+  getJobsByUser(userId: string): Promise<VideoJob[]>;
+};
+
 /** Strip internal `rootDir` before sending a job to the browser or API consumer. */
 export function toPublicJob(job: VideoJob): PublicVideoJob {
   const { rootDir: _rootDir, ...publicJob } = job;

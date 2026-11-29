@@ -43,10 +43,19 @@
 - **Verification**: `npm run typecheck`, `npm test` (57/57).
 
 ### Batch 3 — Auth Security Hardening & Edge Cookie SSOT
-- **Status**: Done
+- **Status**: Done (`7562832`)
 - **Changes**:
   - Extracted Edge-safe `lib/auth/cookies.ts` (`SESSION_COOKIE_NAMES`, exact-boundary `hasSessionCookieHeader`) shared by `lib/auth/middleware.ts` and `lib/auth/session.ts`.
   - Added `sanitizeNextPath()` in `lib/auth/paths.ts` closing open-redirect vulnerabilities in `app/auth/callback/route.ts`, `app/login/page.tsx`, and `buildLoginHref`.
   - Updated `app/(app)/jobs/[id]/page.tsx` to redirect to login on 401 instead of throwing 500.
   - Routed Resend password-reset requests in `lib/auth/server.ts` through `fetchWithRetry`.
 - **Verification**: `npm run typecheck`, `npm test` (59/59).
+
+### Batch 4 — Job Store Domain/Repository Separation & D1/Drizzle Deduplication
+- **Status**: Done
+- **Changes**:
+  - Defined narrow `JobRepository` adapter contract in `lib/jobs/types.ts` and monotonic `nextTimestampAfter` in `lib/jobs/stale.ts`.
+  - Lifted all domain state-machine logic (`computeOutputDimensions`, `createJob`, `claimJobExecution`, `claimFrameRegeneration`, `updateJobStep`) into ONE canonical `createJobStore()` in `lib/jobs/store.ts`; reduced `store.d1.ts` (435 → 181 lines) and `store.local.ts` (314 → 104 lines) to pure persistence adapters.
+  - Deduplicated `D1HttpDatabase.queryOne`/`queryRaw` via private `#postD1()` and replaced duplicated cache-key string in `lib/db/index.ts` with a `WeakMap<D1HttpDatabase, AppDb>`.
+  - Added full D1 store lifecycle + `computeOutputDimensions` tests.
+- **Verification**: `npm run typecheck`, `npm test` (61/61).
