@@ -1,10 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { SESSION_COOKIE_NAMES } from "./cookies";
 import { canonicalizeAuthPath, isPublicPath } from "./paths";
-
-const SESSION_COOKIE_NAMES = [
-  "__Secure-better-auth.session_token",
-  "better-auth.session_token",
-];
 
 function hasSessionCookie(request: NextRequest): boolean {
   return SESSION_COOKIE_NAMES.some((name) => Boolean(request.cookies.get(name)?.value));
@@ -27,18 +23,14 @@ export async function updateSession(request: NextRequest) {
 
   // Fast cookie presence check at the edge; every protected page & API route
   // performs full session validation against Cloudflare D1 via getServerUser().
+  // Do NOT bounce away from /login or /signup on cookie presence alone: an expired
+  // or revoked cookie would otherwise loop users redirected here after a 401.
   const signedIn = hasSessionCookie(request);
 
   if (!signedIn && !isPublicPath(pathname)) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
     url.search = `?next=${encodeURIComponent(pathname)}`;
-    return NextResponse.redirect(url);
-  }
-
-  if (signedIn && (pathname === "/login" || pathname === "/signup")) {
-    const url = request.nextUrl.clone();
-    url.pathname = "/";
     return NextResponse.redirect(url);
   }
 

@@ -65,7 +65,7 @@ test("auth keeps a cookie session cache and skips database rate limiting for get
 test("job page seeds historical job data from the server", () => {
   assert.match(jobPageSource, /const result = await requireOwnedJob\(id\)/);
   assert.match(jobPageSource, /if \(result\.response\)/);
-  assert.match(jobPageSource, /const initialJob = sanitizeJob\(result\.job\)/);
+  assert.match(jobPageSource, /const initialJob = toJobDetailPayload\(result\.job,/);
   assert.match(jobPageSource, /<JobClient id=\{id\} initialError=\{runError\} initialJob=\{initialJob\} \/>/);
 });
 
@@ -76,9 +76,9 @@ test("job route shows an instant loading state over a persistent backdrop", () =
 });
 
 test("job client initializes from server-provided job data", () => {
-  assert.match(jobClientSource, /type JobPayload = \{/);
+  assert.match(jobClientSource, /import type \{ JobDetailPayload, JobStep \} from "@\/lib\/jobs\/types"/);
   assert.match(jobClientSource, /initialJob = null/);
-  assert.match(jobClientSource, /const \[job, setJob\] = useState<JobPayload \| null>\(initialJob\)/);
+  assert.match(jobClientSource, /const \[job, setJob\] = useState<JobDetailPayload \| null>\(initialJob\)/);
 });
 
 test("Vercel functions run in Singapore, next to the APAC D1 database", () => {

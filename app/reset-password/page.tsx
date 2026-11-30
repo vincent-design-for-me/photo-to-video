@@ -3,11 +3,17 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { ArrowRight02Icon, ViewIcon, ViewOffSlashIcon } from "@hugeicons-pro/core-stroke-rounded";
+import { AuthShell } from "@/app/components/auth/AuthShell";
+import styles from "@/app/components/auth/AuthShell.module.css";
+import { Icon } from "@/app/components/Icon";
 import { authClient } from "@/lib/auth/client";
 
 export default function ResetPasswordPage() {
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
   const [token, setToken] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -55,55 +61,94 @@ export default function ResetPasswordPage() {
   }
 
   return (
-    <div className="auth-page">
-      <div className="blob-1" />
-      <div className="blob-2" />
-      <div className="blob-3" />
+    <AuthShell
+      titleLine1="Choose a"
+      titleLine2Italic="new password"
+      subtitle="Set a strong password of at least 6 characters to secure your studio account."
+      visualImage="/gallery/Contemporary.png"
+      visualBadge="Update Credentials"
+      visualTitle="Pick Up Where"
+      visualItalic="You Left Off"
+      visualCaption="Once updated, sign straight back in to manage your restyled room scenes and 4K listing exports."
+    >
+      {error && (
+        <div className={styles["alert-error"]} role="alert">
+          {error}
+        </div>
+      )}
 
-      <div className="auth-card">
-        <p className="auth-logo">Photo → Video</p>
-        <h1 className="auth-title">New password</h1>
-        <p className="auth-subtitle">Choose a new password for your account</p>
-
-        {error && <div className="auth-message error">{error}</div>}
-
-        <form className="auth-form" onSubmit={handleSubmit}>
-          <div className="auth-field">
-            <label htmlFor="password">New password</label>
+      <form className={styles["form"]} onSubmit={handleSubmit}>
+        <div className={styles["field"]}>
+          <label htmlFor="reset-password" className={styles["label"]}>
+            New password
+          </label>
+          <div className={styles["password-wrap"]}>
             <input
-              id="password"
-              type="password"
+              id="reset-password"
+              type={showPassword ? "text" : "password"}
+              className={`${styles["input"]} ${styles["password-input"]}`}
               placeholder="At least 6 characters"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
+              autoComplete="new-password"
               required
               minLength={6}
               autoFocus
             />
+            <button
+              type="button"
+              className={styles["toggle-btn"]}
+              onClick={() => setShowPassword((prev) => !prev)}
+              aria-label={showPassword ? "Hide password" : "Show password"}
+              aria-pressed={showPassword}
+            >
+              <Icon icon={ViewIcon} altIcon={ViewOffSlashIcon} showAlt={showPassword} size={17} />
+            </button>
           </div>
+        </div>
 
-          <div className="auth-field">
-            <label htmlFor="confirm">Confirm password</label>
+        <div className={styles["field"]}>
+          <label htmlFor="reset-confirm" className={styles["label"]}>
+            Confirm password
+          </label>
+          <div className={styles["password-wrap"]}>
             <input
-              id="confirm"
-              type="password"
-              placeholder="••••••••"
+              id="reset-confirm"
+              type={showConfirm ? "text" : "password"}
+              className={`${styles["input"]} ${styles["password-input"]}`}
+              placeholder="Re-enter your new password"
               value={confirm}
               onChange={(e) => setConfirm(e.target.value)}
+              autoComplete="new-password"
               required
               minLength={6}
             />
+            <button
+              type="button"
+              className={styles["toggle-btn"]}
+              onClick={() => setShowConfirm((prev) => !prev)}
+              aria-label={showConfirm ? "Hide confirm password" : "Show confirm password"}
+              aria-pressed={showConfirm}
+            >
+              <Icon icon={ViewIcon} altIcon={ViewOffSlashIcon} showAlt={showConfirm} size={17} />
+            </button>
           </div>
+        </div>
 
-          <button type="submit" className="auth-submit" disabled={loading}>
-            {loading ? "Updating…" : "Update Password"}
-          </button>
-        </form>
+        <button type="submit" className={styles["submit-btn"]} disabled={loading}>
+          <span>{loading ? "Updating…" : "Update Password"}</span>
+          <span className={styles["submit-arrow"]} aria-hidden="true">
+            <Icon icon={ArrowRight02Icon} size={16} strokeWidth={1.75} />
+          </span>
+        </button>
+      </form>
 
-        <p className="auth-footer">
-          <Link href="/login">Back to sign in</Link>
-        </p>
+      <div className={styles["switch-row"]}>
+        <span>Ready to sign in?</span>
+        <Link href="/login" className={styles["switch-link"]}>
+          Back to sign in
+        </Link>
       </div>
-    </div>
+    </AuthShell>
   );
 }

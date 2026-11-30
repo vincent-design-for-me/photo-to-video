@@ -20,13 +20,50 @@ export function canonicalizeAuthPath(pathname: string): string {
 }
 
 export function isPublicPath(pathname: string): boolean {
-  return PUBLIC_PATHS.has(canonicalizeAuthPath(pathname)) || pathname === "/auth/callback";
+  return PUBLIC_PATHS.has(canonicalizeAuthPath(pathname));
+}
+
+function isSafeRelativePath(candidate: string): boolean {
+  return (
+    candidate.startsWith("/") &&
+    !candidate.startsWith("//") &&
+    !candidate.includes("\\") &&
+    !/[\x00-\x1f\x7f]/.test(candidate)
+  );
+}
+
+function resolveSafeNextPath(rawPath?: string | null): string | null {
+  const trimmed = rawPath?.trim() ?? "";
+  if (!trimmed || !isSafeRelativePath(trimmed)) {
+    return null;
+  }
+
+  try {
+    const parsed = new URL(trimmed, "http://localhost");
+    const normalizedPath = canonicalizeAuthPath(parsed.pathname);
+    if (
+      parsed.origin !== "http://localhost" ||
+      !normalizedPath.startsWith("/") ||
+      normalizedPath.startsWith("//")
+    ) {
+      return null;
+    }
+    return `${normalizedPath}${parsed.search}${parsed.hash}`;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Validate and normalize an untrusted post-auth redirect target (`?next=...`).
+ * Rejects external origins, protocol-relative URLs (`//evil.com`), dot-segment
+ * normalization bypasses (`/.//evil.com`), control characters, and backslash tricks.
+ */
+export function sanitizeNextPath(rawPath?: string | null): string {
+  return resolveSafeNextPath(rawPath) ?? "/";
 }
 
 export function buildLoginHref(nextPath?: string): string {
-  if (!nextPath || !nextPath.startsWith("/")) {
-    return "/login";
-  }
-
-  return `/login?next=${encodeURIComponent(nextPath)}`;
+  const safeNext = resolveSafeNextPath(nextPath);
+  return safeNext ? `/login?next=${encodeURIComponent(safeNext)}` : "/login";
 }

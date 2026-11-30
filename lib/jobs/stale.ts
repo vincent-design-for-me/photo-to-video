@@ -4,6 +4,12 @@ import type { VideoJob } from "./types";
 export const DEFAULT_STALE_RUNNING_MS = 10 * 60 * 1000; // 10 minutes
 export const DEFAULT_STALE_REGEN_MS = 5 * 60 * 1000; // 5 minutes
 
+export function nextTimestampAfter(previousIso: string, nowMs = Date.now()): string {
+  const prevMs = Date.parse(previousIso);
+  const nextMs = Number.isFinite(prevMs) && nowMs <= prevMs ? prevMs + 1 : nowMs;
+  return new Date(nextMs).toISOString();
+}
+
 export function isTimestampStale(
   isoTimestamp: string | undefined,
   staleAfterMs = DEFAULT_STALE_RUNNING_MS,

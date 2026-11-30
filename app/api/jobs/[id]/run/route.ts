@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
-import { dispatchImagePhase, dispatchVideoPhase } from "../../../../../lib/inngest/dispatch";
-import { requireOwnedJob } from "../../../../../lib/jobs/ownership";
-import { claimJobExecution, mutateJob } from "../../../../../lib/jobs/store";
+import { dispatchImagePhase, dispatchVideoPhase } from "@/lib/inngest/dispatch";
+import { requireOwnedJob } from "@/lib/jobs/ownership";
+import { claimJobExecution, mutateJob } from "@/lib/jobs/store";
+import { areAllFramesComplete } from "@/lib/jobs/workflow";
+import { formatErrorMessage } from "@/lib/observability/errors";
 
 export const maxDuration = 300;
 
@@ -24,12 +26,7 @@ export async function POST(_request: Request, context: { params: Promise<{ id: s
   }
 
   const job = claim.job;
-  const framesComplete =
-    job.sourceImages.length > 0 &&
-    job.sourceImages.every((_, index) => {
-      const step = job.steps.find((s) => s.kind === "image" && s.index === index);
-      return step?.status === "complete" && Boolean(job.generatedFrames?.[index]);
-    });
+  const framesComplete = areAllFramesComplete(job);
 
   try {
     const dispatched = framesComplete
@@ -37,7 +34,7 @@ export async function POST(_request: Request, context: { params: Promise<{ id: s
       : await dispatchImagePhase(id, job.userId);
     return NextResponse.json({ id, status: "running", queue: dispatched.mode }, { status: 202 });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Failed to enqueue job";
+    const message = formatErrorMessage(error, "Failed to enqueue job");
     await mutateJob(id, () => ({ status: "failed", error: message })).catch(() => {});
     return new NextResponse(message, { status: 502 });
   }

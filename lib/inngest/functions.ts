@@ -1,6 +1,8 @@
 import { NonRetriableError } from "inngest";
+import { getPipelineConcurrencyConfig, getVideoPollingConfig } from "../config/env";
+import { formatErrorMessage } from "../observability/errors";
 import { checkKlingClipTaskOnce } from "../providers/kling";
-import { getJob, mutateJob } from "../jobs/store";
+import { failJobStep, getJob, mutateJob } from "../jobs/store";
 import {
   finalizeClipDownloadStep,
   finalizeVideoRenderStep,
@@ -16,9 +18,12 @@ import {
   jobVideoRequested,
 } from "./events";
 
-const IMAGE_BATCH_CONCURRENCY = Math.max(1, Number(process.env.IMAGE_PHASE_CONCURRENCY ?? 2));
-const VIDEO_BATCH_CONCURRENCY = Math.max(1, Number(process.env.VIDEO_PHASE_CONCURRENCY ?? 3));
-const QUEUE_GLOBAL_CONCURRENCY = Math.max(1, Number(process.env.INNGEST_JOB_CONCURRENCY ?? 5));
+const {
+  imagePhase: IMAGE_BATCH_CONCURRENCY,
+  videoPhase: VIDEO_BATCH_CONCURRENCY,
+  judge: JUDGE_BATCH_CONCURRENCY,
+  inngestGlobal: QUEUE_GLOBAL_CONCURRENCY,
+} = getPipelineConcurrencyConfig();
 
 function chunkIndices(total: number, batchSize: number): number[][] {
   const chunks: number[][] = [];
@@ -42,7 +47,7 @@ export const imagePhaseFunction = inngest.createFunction(
     onFailure: async ({ event, error }) => {
       const jobId = event.data.event.data?.jobId;
       if (!jobId) return;
-      const message = error?.message || "Image generation failed";
+      const message = formatErrorMessage(error, "Image generation failed");
       await mutateJob(jobId, () => ({
         status: "failed",
         error: message,
@@ -83,21 +88,23 @@ export const imagePhaseFunction = inngest.createFunction(
     });
 
     // Best-effort structural-consistency scoring after job is already reviewable.
-    await Promise.all(
-      Array.from({ length: imageCount }, (_, index) =>
-        step.run(`judge-frame-${index}`, async () => {
-          try {
-            await judgeSingleImageFrame(jobId, index);
-          } catch (error) {
-            console.warn(
-              `[inngest:judge] frame ${index} of job ${jobId} failed:`,
-              error instanceof Error ? error.message : String(error)
-            );
-          }
-          return { index, judged: true };
-        })
-      )
-    );
+    for (const batch of chunkIndices(imageCount, JUDGE_BATCH_CONCURRENCY)) {
+      await Promise.all(
+        batch.map((index) =>
+          step.run(`judge-frame-${index}`, async () => {
+            try {
+              await judgeSingleImageFrame(jobId, index);
+            } catch (error) {
+              console.warn(
+                `[inngest:judge] frame ${index} of job ${jobId} failed:`,
+                formatErrorMessage(error)
+              );
+            }
+            return { index, judged: true };
+          })
+        )
+      );
+    }
 
     return { jobId, status: "awaiting_review", imageCount };
   }
@@ -113,7 +120,7 @@ export const videoPhaseFunction = inngest.createFunction(
     onFailure: async ({ event, error }) => {
       const jobId = event.data.event.data?.jobId;
       if (!jobId) return;
-      const message = error?.message || "Video generation failed";
+      const message = formatErrorMessage(error, "Video generation failed");
       await mutateJob(jobId, () => ({
         status: "failed",
         error: message,
@@ -134,11 +141,7 @@ export const videoPhaseFunction = inngest.createFunction(
       return { clipCount: job.sourceImages.length };
     });
 
-    const maxPolls = Math.max(1, Number(process.env.KLING_POLL_ATTEMPTS ?? 120));
-    const pollIntervalSec = Math.max(
-      5,
-      Math.round(Number(process.env.KLING_POLL_INTERVAL_MS ?? 5000) / 1000)
-    );
+    const { attempts: maxPolls, intervalSeconds: pollIntervalSec } = getVideoPollingConfig();
 
     for (const batch of chunkIndices(clipCount, VIDEO_BATCH_CONCURRENCY)) {
       await Promise.all(
@@ -160,6 +163,7 @@ export const videoPhaseFunction = inngest.createFunction(
             const pollResult = await step.run(`poll-clip-${index}-${attempt}`, async () => {
               const res = await checkKlingClipTaskOnce(submitted.provider, submitted.taskId);
               if (res.status === "failed") {
+                await failJobStep(jobId, "video", index).catch(() => {});
                 throw new NonRetriableError(res.error);
               }
               return res;
@@ -172,6 +176,9 @@ export const videoPhaseFunction = inngest.createFunction(
           }
 
           if (!videoUrl) {
+            await step.run(`mark-clip-timeout-${index}`, async () => {
+              await failJobStep(jobId, "video", index).catch(() => {});
+            });
             throw new NonRetriableError(`Kling task ${submitted.taskId} timed out after ${maxPolls} polls`);
           }
 
@@ -198,16 +205,8 @@ export const regenerateFrameFunction = inngest.createFunction(
     onFailure: async ({ event, error }) => {
       const data = event.data.event.data;
       if (!data?.jobId || typeof data.frameIndex !== "number") return;
-      const message = error?.message || "Regeneration failed";
-      const now = new Date().toISOString();
-      await mutateJob(data.jobId, (current) => ({
-        error: message,
-        steps: current.steps.map((s) =>
-          s.kind === "image" && s.index === data.frameIndex
-            ? { ...s, status: "failed" as const, updatedAt: now }
-            : s
-        ),
-      })).catch(() => {});
+      const message = formatErrorMessage(error, "Regeneration failed");
+      await failJobStep(data.jobId, "image", data.frameIndex, message).catch(() => {});
     },
   },
   async ({ event, step }) => {

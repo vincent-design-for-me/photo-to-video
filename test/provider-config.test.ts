@@ -1,6 +1,20 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildGeminiGenerateContentUrl, getImageGenerationConfig, getJudgeLLMConfig, readGeminiJsonResponse } from "../lib/providers/geminiCompat";
+import { buildGeminiGenerateContentUrl, getImageGenerationConfig, readGeminiJsonResponse } from "../lib/providers/geminiCompat";
+import { getJudgeLLMConfig, getLLMConfig } from "../lib/providers/llmConfig";
+import { extractNanoBananaPrompt } from "../lib/providers/nanoBanana";
+import { ProviderHttpError, findString, pollAsyncVideoTask } from "../lib/providers/videoCommon";
+import {
+  getJobStaleThresholds,
+  getJudgeThreshold,
+  getPipelineConcurrencyConfig,
+  getVideoPollingConfig,
+  isPreviewFallbackAllowed,
+  parseBooleanEnv,
+  parsePositiveIntEnv,
+} from "../lib/config/env";
+import { extensionForImage, inferImageMimeType, inferVideoMimeType } from "../lib/media/mime";
+import { sameOriginBearerHeaders } from "../lib/http/fetchWithRetry";
 import { buildKlingAuthorization, createKlingJwt, describeKlingJwt } from "../lib/providers/klingAuth";
 import { buildKlingSkillRequestBody, fillKlingSkillTemplate } from "../lib/providers/klingSkill";
 import {
@@ -322,4 +336,146 @@ test("Novart video polling handles in-progress status, /results fallback, and te
       )
   });
   assert.deepEqual(failCheck, { status: "failed", error: "moderation rejected" });
+});
+
+test("centralized env config parsers enforce bounds and preview fallback rules", () => {
+  assert.equal(parsePositiveIntEnv(undefined, 5), 5);
+  assert.equal(parsePositiveIntEnv("0", 5), 5);
+  assert.equal(parsePositiveIntEnv("abc", 5), 5);
+  assert.equal(parsePositiveIntEnv("3.9", 5), 3);
+
+  assert.equal(parseBooleanEnv("on", false), true);
+  assert.equal(parseBooleanEnv("off", true), false);
+  assert.equal(parseBooleanEnv("", true), true);
+
+  assert.equal(isPreviewFallbackAllowed({ NODE_ENV: "development" }), true);
+  assert.equal(isPreviewFallbackAllowed({ NODE_ENV: "development", ALLOW_PREVIEW_FALLBACK: "false" }), false);
+  assert.equal(isPreviewFallbackAllowed({ NODE_ENV: "production" }), false);
+  assert.equal(isPreviewFallbackAllowed({ NODE_ENV: "production", ALLOW_PREVIEW_FALLBACK: "true" }), true);
+
+  assert.deepEqual(getPipelineConcurrencyConfig({}), {
+    imagePhase: 2,
+    videoPhase: 3,
+    inngestGlobal: 5,
+    judge: 2,
+    ffmpegConcurrency: 2,
+    ffmpegThreads: 2,
+    ffmpegTimeoutMs: 180_000,
+  });
+  assert.deepEqual(getVideoPollingConfig({ KLING_POLL_ATTEMPTS: "10", KLING_POLL_INTERVAL_MS: "2000" }), {
+    attempts: 10,
+    intervalMs: 2000,
+    intervalSeconds: 5,
+  });
+  assert.equal(getJudgeThreshold({ JUDGE_THRESHOLD: "82" }), 82);
+  assert.equal(getJobStaleThresholds({}).runningMs, 10 * 60 * 1000);
+  assert.equal(getLLMConfig({ LLM_BASE_URL: "https://llm.example/", LLM_API_KEY: "k" })?.model, "gpt-5.4");
+});
+
+test("media MIME and extension helpers normalize filenames and types", () => {
+  assert.equal(inferImageMimeType("/tmp/frame.PNG"), "image/png");
+  assert.equal(inferImageMimeType("room.webp"), "image/webp");
+  assert.equal(inferImageMimeType("photo.heic"), "image/heic");
+  assert.equal(inferImageMimeType("photo.jpg"), "image/jpeg");
+  assert.equal(inferVideoMimeType("clip.webm"), "video/webm");
+  assert.equal(inferVideoMimeType("clip.mp4"), "video/mp4");
+  assert.equal(extensionForImage("living.png", "image/jpeg"), ".png");
+  assert.equal(extensionForImage("upload", "image/webp"), ".webp");
+  assert.equal(extensionForImage("bad.extensiontoolong", "image/heic"), ".heic");
+  assert.equal(extensionForImage("payload.html", "image/jpeg"), ".jpg");
+  assert.equal(extensionForImage("vector.svg", "image/png"), ".png");
+  assert.equal(extensionForImage("script.exe", "image/webp"), ".webp");
+
+  assert.deepEqual(
+    sameOriginBearerHeaders("https://api.example.com/v1/files/img.png", "https://api.example.com/v1", "secret"),
+    { Authorization: "Bearer secret" }
+  );
+  assert.deepEqual(
+    sameOriginBearerHeaders("https://s3.amazonaws.com/bucket/img.png?sig=1", "https://api.example.com/v1", "secret"),
+    {}
+  );
+  assert.deepEqual(
+    sameOriginBearerHeaders("not-a-url", "https://api.example.com/v1", "secret"),
+    {}
+  );
+});
+
+test("pollAsyncVideoTask fails fast on non-retryable HTTP status and terminal failures even with timeout wording", async () => {
+  let badReqCalls = 0;
+  await assert.rejects(
+    () =>
+      pollAsyncVideoTask(
+        "test:poll",
+        "t-400",
+        async () => {
+          badReqCalls += 1;
+          throw new ProviderHttpError("bad request: upstream network timeout", 400);
+        },
+        { attempts: 5, intervalMs: 1, sleepImpl: async () => {} }
+      ),
+    /bad request/
+  );
+  assert.equal(badReqCalls, 1);
+
+  let terminalCalls = 0;
+  await assert.rejects(
+    () =>
+      pollAsyncVideoTask(
+        "test:poll",
+        "t-failed-timeout",
+        async () => {
+          terminalCalls += 1;
+          return { status: "failed", error: "Generation timed out on worker" };
+        },
+        { attempts: 5, intervalMs: 1, sleepImpl: async () => {} }
+      ),
+    /Generation timed out/
+  );
+  assert.equal(terminalCalls, 1);
+
+  let sleepCalls = 0;
+  await assert.rejects(
+    () =>
+      pollAsyncVideoTask(
+        "test:poll",
+        "t-exhaust",
+        async () => ({ status: "processing" }),
+        {
+          attempts: 3,
+          intervalMs: 1,
+          sleepImpl: async () => {
+            sleepCalls += 1;
+          },
+        }
+      ),
+    /timed out after 3 polls/
+  );
+  assert.equal(sleepCalls, 2);
+
+  let step = 0;
+  const result = await pollAsyncVideoTask(
+    "test:poll",
+    "t-ok",
+    async () => {
+      step += 1;
+      if (step === 1) throw new ProviderHttpError("gateway timeout", 504);
+      if (step === 2) return { status: "processing" };
+      return { status: "succeed", videoUrl: "https://cdn.example/done.mp4" };
+    },
+    { attempts: 5, intervalMs: 1, maxConsecutiveErrors: 2, sleepImpl: async () => {} }
+  );
+  assert.equal(result, "https://cdn.example/done.mp4");
+  assert.equal(step, 3);
+  assert.equal(findString({ data: { nested: { id: " abc " } } }, ["missing", "data.nested.id"]), "abc");
+});
+
+test("extractNanoBananaPrompt parses the 4-section LLM output format", () => {
+  const raw = `1. Concept Title: Warm Japandi Living Room
+2. Design Direction: Calm oak sanctuary.
+3. Clutter Assessment: Remove cardboard boxes.
+4. Nano Banana Prompt: [Scene Lock] Keep exact walls -> [Lighting] Warm diffused daylight.`;
+  assert.equal(
+    extractNanoBananaPrompt(raw),
+    "[Scene Lock] Keep exact walls -> [Lighting] Warm diffused daylight."
+  );
 });

@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
-import { dispatchFrameRegeneration } from "../../../../../../../lib/inngest/dispatch";
-import { requireOwnedJob } from "../../../../../../../lib/jobs/ownership";
-import { claimFrameRegeneration, mutateJob } from "../../../../../../../lib/jobs/store";
+import { parseIndexParam } from "@/lib/http/mediaResponse";
+import { dispatchFrameRegeneration } from "@/lib/inngest/dispatch";
+import { requireOwnedJob } from "@/lib/jobs/ownership";
+import { claimFrameRegeneration, failJobStep } from "@/lib/jobs/store";
+import { formatErrorMessage } from "@/lib/observability/errors";
 
 export const maxDuration = 300;
 
@@ -10,14 +12,14 @@ export async function POST(
   context: { params: Promise<{ id: string; index: string }> }
 ) {
   const { id, index: indexStr } = await context.params;
-  const frameIndex = parseInt(indexStr, 10);
+  const frameIndex = parseIndexParam(indexStr);
 
   const result = await requireOwnedJob(id);
   if (result.response) {
     return result.response;
   }
   const { job } = result;
-  if (isNaN(frameIndex) || frameIndex < 0 || frameIndex >= job.sourceImages.length) {
+  if (frameIndex === null || frameIndex >= job.sourceImages.length) {
     return new NextResponse("Invalid frame index", { status: 400 });
   }
 
@@ -41,16 +43,8 @@ export async function POST(
       { status: 202 }
     );
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Failed to enqueue frame regeneration";
-    const now = new Date().toISOString();
-    await mutateJob(id, (current) => ({
-      error: message,
-      steps: current.steps.map((s) =>
-        s.kind === "image" && s.index === frameIndex
-          ? { ...s, status: "failed" as const, updatedAt: now }
-          : s
-      ),
-    })).catch(() => {});
+    const message = formatErrorMessage(error, "Failed to enqueue frame regeneration");
+    await failJobStep(id, "image", frameIndex, message).catch(() => {});
     return new NextResponse(message, { status: 502 });
   }
 }

@@ -32,17 +32,16 @@ export const HERO_TICKER_TILES: HeroTickerTile[] = [
 
 export type MarqueeBadge = {
   label: string;
-  sub?: string;
 };
 
 export const TRUSTED_STRIP_ITEMS: MarqueeBadge[] = [
-  { label: "1,240+ VIDEOS", sub: "GENERATED" },
-  { label: "890+ AGENTS", sub: "ACTIVE" },
-  { label: "+403% ENQUIRIES", sub: "VIDEO LIFT" },
-  { label: "4.9 / 5 RATED", sub: "CREATORS" },
-  { label: "4K ULTRA HD", sub: "EXPORTS" },
-  { label: "10+ STYLES", sub: "RESTYLING" },
-  { label: "UNDER 2 MIN", sub: "RENDER TIME" },
+  { label: "1,240+ VIDEOS" },
+  { label: "890+ AGENTS" },
+  { label: "+403% ENQUIRIES" },
+  { label: "4.9 / 5 RATED" },
+  { label: "4K ULTRA HD" },
+  { label: "10+ STYLES" },
+  { label: "UNDER 2 MIN" },
 ];
 
 export type FeatureCardId = "resolution" | "adjustments" | "styles" | "soundtrack";
@@ -127,7 +126,6 @@ export type HowItWorksStep = {
   body: string;
   align: "left" | "right";
   previewImg: string;
-  secondaryImg?: string;
 };
 
 export const HOW_IT_WORKS_STEPS: HowItWorksStep[] = [
@@ -137,7 +135,6 @@ export const HOW_IT_WORKS_STEPS: HowItWorksStep[] = [
     body: "Simply drop in your room photos in JPEG, PNG, or WebP. Phone snaps or DSLR shots — upload as many rooms as your listing needs with zero editing skills.",
     align: "left",
     previewImg: "/gallery/Luxury Modern-Before.png",
-    secondaryImg: "/gallery/Japandi-before.png",
   },
   {
     id: "generate",
@@ -145,7 +142,6 @@ export const HOW_IT_WORKS_STEPS: HowItWorksStep[] = [
     body: "Watch as our AI restyles every shot into your chosen interior aesthetic, adds natural cinematic camera pans, and pairs it with a mood-matched licensed soundtrack.",
     align: "right",
     previewImg: "/gallery/Luxury Modern.png",
-    secondaryImg: "/gallery/Japandi.png",
   },
   {
     id: "export",

@@ -1,12 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   AiImageIcon,
   AiMagicIcon,
   AiVideoIcon,
   Alert02Icon,
-  ArrowLeftRightIcon,
   ArrowRight02Icon,
   Cancel01Icon,
   CheckmarkBadge02Icon,
@@ -15,8 +15,18 @@ import {
   RefreshIcon,
   ZoomInAreaIcon,
 } from "@hugeicons-pro/core-stroke-rounded";
+import { BeforeAfterSlider } from "@/app/components/BeforeAfterSlider";
 import { Icon, type IconSvgElement } from "@/app/components/Icon";
-import { isJobRunningStale, isTimestampStale } from "@/lib/jobs/stale";
+import { MouseParticles } from "@/app/components/MouseParticles";
+import { buildLoginHref } from "@/lib/auth/paths";
+import {
+  DEFAULT_STALE_REGEN_MS,
+  hasActiveFrameRegeneration,
+  isJobRunningStale,
+  isTimestampStale,
+} from "@/lib/jobs/stale";
+import type { JobDetailPayload, JobStep } from "@/lib/jobs/types";
+import { formatErrorMessage } from "@/lib/observability/errors";
 import styles from "./JobClient.module.css";
 
 const STEP_KIND_ICONS: Record<JobStep["kind"], IconSvgElement> = {
@@ -24,128 +34,6 @@ const STEP_KIND_ICONS: Record<JobStep["kind"], IconSvgElement> = {
   image: AiImageIcon,
   video: AiVideoIcon,
   render: ClapperboardIcon,
-};
-
-function BeforeAfterSlider({
-  beforeSrc,
-  afterSrc,
-  ratio,
-  index,
-  className = "",
-}: {
-  beforeSrc: string;
-  afterSrc: string;
-  ratio: string;
-  index: number;
-  className?: string;
-}) {
-  const [pos, setPos] = useState(50);
-  const containerRef = useRef<HTMLDivElement>(null);
-  const dragStartRef = useRef<{ x: number; y: number } | null>(null);
-
-  const move = useCallback((clientX: number) => {
-    const rect = containerRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    setPos(Math.min(100, Math.max(0, ((clientX - rect.left) / rect.width) * 100)));
-  }, []);
-
-  const stopClickAfterDrag = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
-    const start = dragStartRef.current;
-    dragStartRef.current = null;
-    if (!start) return;
-    const moved = Math.abs(e.clientX - start.x) > 4 || Math.abs(e.clientY - start.y) > 4;
-    if (moved) {
-      e.stopPropagation();
-    }
-  }, []);
-
-  const onDragStart = useCallback(
-    (e: React.MouseEvent) => {
-      e.preventDefault();
-      dragStartRef.current = { x: e.clientX, y: e.clientY };
-      const onMove = (ev: MouseEvent) => move(ev.clientX);
-      const onUp = () => {
-        window.removeEventListener("mousemove", onMove);
-        window.removeEventListener("mouseup", onUp);
-      };
-      window.addEventListener("mousemove", onMove);
-      window.addEventListener("mouseup", onUp);
-    },
-    [move]
-  );
-
-  return (
-    <div
-      ref={containerRef}
-      className={`ba-slider${className ? ` ${className}` : ""}`}
-      style={{ aspectRatio: ratio.replace(":", " / ") }}
-      onMouseDown={(e) => { onDragStart(e); move(e.clientX); }}
-      onClick={stopClickAfterDrag}
-      onTouchStart={(e) => {
-        const touch = e.touches[0];
-        dragStartRef.current = { x: touch.clientX, y: touch.clientY };
-        move(touch.clientX);
-      }}
-      onTouchMove={(e) => move(e.touches[0].clientX)}
-    >
-      <img className="ba-slider-img" src={afterSrc} alt={`Generated frame ${index + 1}`} loading="lazy" />
-      <img
-        className="ba-slider-img"
-        src={beforeSrc}
-        alt={`Source ${index + 1}`}
-        loading="lazy"
-        style={{ clipPath: `inset(0 ${100 - pos}% 0 0)` }}
-      />
-      <div
-        className="ba-divider"
-        style={{ left: `${pos}%` }}
-        onMouseDown={(e) => { e.stopPropagation(); onDragStart(e); }}
-      >
-        <div className="ba-handle">
-          <Icon icon={ArrowLeftRightIcon} size={18} strokeWidth={2} />
-        </div>
-      </div>
-      <span className="ba-chip ba-chip-left">Before</span>
-      <span className="ba-chip ba-chip-right">After</span>
-    </div>
-  );
-}
-
-type JobStep = {
-  id: string;
-  kind: "prompt" | "image" | "video" | "render";
-  index: number;
-  label: string;
-  status: "queued" | "running" | "complete" | "failed";
-  updatedAt?: string;
-};
-
-type FrameJudgement = {
-  consistencyScore: number;
-  geometryPreserved: number;
-  perspectivePreserved: number;
-  flaggedIssues: string[];
-  rationale: string;
-  passed: boolean;
-  threshold: number;
-  judgedAt: string;
-};
-
-type JobPayload = {
-  id: string;
-  status: "queued" | "running" | "awaiting_review" | "complete" | "failed";
-  createdAt: string;
-  updatedAt: string;
-  error?: string;
-  sourceImages: { name: string }[];
-  generatedFrames: string[];
-  frameJudgements?: (FrameJudgement | null)[];
-  framePrompts?: string[];
-  generatedClips: string[];
-  finalVideoPath?: string;
-  config: { aspectRatio: string };
-  steps: JobStep[];
-  judgeEnabled?: boolean;
 };
 
 const JUDGE_PENDING_WINDOW_MS = 120_000;
@@ -161,9 +49,10 @@ export default function JobClient({
 }: {
   id: string;
   initialError?: string;
-  initialJob?: JobPayload | null;
+  initialJob?: JobDetailPayload | null;
 }) {
-  const [job, setJob] = useState<JobPayload | null>(initialJob);
+  const router = useRouter();
+  const [job, setJob] = useState<JobDetailPayload | null>(initialJob);
   const [error, setError] = useState(initialError);
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   const [editText, setEditText] = useState("");
@@ -190,25 +79,35 @@ export default function JobClient({
       pollInFlightRef.current = true;
       try {
         const response = await fetch(`/api/jobs/${id}`, { cache: "no-store" });
+        if (response.status === 401) {
+          if (active) {
+            active = false;
+            router.replace(buildLoginHref(`/jobs/${id}`));
+          }
+          return;
+        }
         if (!response.ok) throw new Error(await response.text());
-        const payload = (await response.json()) as JobPayload;
+        const payload = (await response.json()) as JobDetailPayload;
         if (active) {
           setJob(payload);
           setError("");
           if (payload.status !== "awaiting_review") {
             setApproving(false);
           }
-          // Remove from localRegen any index whose step has settled (complete or failed)
+          // Remove from localRegen any index whose step has settled (complete, failed, or stale)
           setLocalRegen((prev) =>
             prev.filter((i) => {
               const step = payload.steps.find((s) => s.kind === "image" && s.index === i);
-              return step?.status === "running";
+              return (
+                step?.status === "running" &&
+                !isTimestampStale(step.updatedAt, DEFAULT_STALE_REGEN_MS)
+              );
             })
           );
         }
       } catch (loadError) {
         if (active) {
-          setError(loadError instanceof Error ? loadError.message : "Could not load job");
+          setError(formatErrorMessage(loadError, "Could not load job"));
         }
       } finally {
         pollInFlightRef.current = false;
@@ -232,37 +131,7 @@ export default function JobClient({
       clearInterval(interval);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [id, isTerminal]);
-
-  useEffect(() => {
-    const particlesEl = document.getElementById("mouse-particles");
-    let lastParticle = 0;
-
-    function spawnParticle(x: number, y: number) {
-      if (!particlesEl) return;
-      const rect = particlesEl.getBoundingClientRect();
-      const p = document.createElement("div");
-      p.className = "mouse-particle";
-      const size = Math.random() * 20 + 8;
-      const dx = (Math.random() - 0.5) * 140;
-      const dy = Math.random() * 90 + 40;
-      p.style.cssText = `width:${size}px;height:${size}px;left:${x - rect.left}px;top:${y - rect.top}px;--dx:${dx}px;--dy:${dy}px`;
-      particlesEl.appendChild(p);
-      setTimeout(() => p.remove(), 2800);
-    }
-
-    function onMouseMove(e: MouseEvent) {
-      const now = Date.now();
-      if (now - lastParticle > 12) {
-        spawnParticle(e.clientX, e.clientY);
-        spawnParticle(e.clientX, e.clientY);
-        lastParticle = now;
-      }
-    }
-
-    window.addEventListener("mousemove", onMouseMove);
-    return () => window.removeEventListener("mousemove", onMouseMove);
-  }, []);
+  }, [id, isTerminal, router]);
 
   useEffect(() => {
     if (lightbox === null) return;
@@ -290,7 +159,7 @@ export default function JobClient({
       }
       setJob((prev) => (prev ? { ...prev, status: "running", error: undefined } : prev));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to resume job");
+      setError(formatErrorMessage(err, "Failed to resume job"));
     } finally {
       setRetrying(false);
     }
@@ -300,6 +169,7 @@ export default function JobClient({
     if (selectedIndex === null || !editText.trim() || submitting) return;
     const targetIndex = selectedIndex;
     setSubmitting(true);
+    setError("");
     try {
       const res = await fetch(`/api/jobs/${id}/frames/${targetIndex}/regenerate`, {
         method: "POST",
@@ -314,6 +184,8 @@ export default function JobClient({
       setSelectedIndex(null);
       setEditText("");
       setLocalRegen((prev) => prev.includes(targetIndex) ? prev : [...prev, targetIndex]);
+    } catch (err) {
+      setError(formatErrorMessage(err, "Failed to start frame regeneration"));
     } finally {
       setSubmitting(false);
     }
@@ -322,13 +194,15 @@ export default function JobClient({
   async function approveAndGenerate() {
     if (approving) return;
     setApproving(true);
+    setError("");
     try {
       const res = await fetch(`/api/jobs/${id}/approve`, { method: "POST" });
       if (!res.ok) {
         setError(await res.text());
         setApproving(false);
       }
-    } catch {
+    } catch (err) {
+      setError(formatErrorMessage(err, "Failed to start video generation"));
       setApproving(false);
     }
   }
@@ -338,7 +212,7 @@ export default function JobClient({
   const completedFrameCount = job ? job.generatedFrames.filter(Boolean).length : 0;
   const completedClipCount = job ? job.generatedClips.filter(Boolean).length : 0;
   const anyFrameRunning =
-    (job?.steps.some((s) => s.kind === "image" && s.status === "running") ?? false) ||
+    (job ? hasActiveFrameRegeneration(job, DEFAULT_STALE_REGEN_MS) : false) ||
     localRegen.length > 0;
 
   const lightboxFrame =
@@ -354,7 +228,7 @@ export default function JobClient({
     <div className="page">
       {/* The background video and its overlay live in ./layout.tsx so they
           persist across the loading state instead of restarting with the page. */}
-      <div id="mouse-particles" aria-hidden="true" />
+      <MouseParticles />
 
       <main className="job-main">
         <div className="job-topbar">
@@ -433,7 +307,9 @@ export default function JobClient({
             <div className="review-grid">
               {job.generatedFrames.map((_, i) => {
                 const imageStep = job.steps.find((s) => s.kind === "image" && s.index === i);
-                const isServerRunning = imageStep?.status === "running";
+                const isServerRunning =
+                  imageStep?.status === "running" &&
+                  !isTimestampStale(imageStep.updatedAt, DEFAULT_STALE_REGEN_MS);
                 const isRegenerating = isServerRunning || localRegen.includes(i);
                 const isFailed = imageStep?.status === "failed" && !isRegenerating;
                 const isSelected = selectedIndex === i;
@@ -452,11 +328,14 @@ export default function JobClient({
                     }}
                   >
                     <BeforeAfterSlider
-                      index={i}
                       beforeSrc={`/api/jobs/${id}/sources/${i}`}
                       afterSrc={`/api/jobs/${id}/frames/${i}${vParam}`}
+                      beforeAlt={`Source ${i + 1}`}
+                      afterAlt={`Generated frame ${i + 1}`}
                       ratio={job.config.aspectRatio}
                       className="review-ba-slider"
+                      lazy
+                      suppressClickAfterDrag
                     />
                     {!isRegenerating && !isFailed && (
                       <>
@@ -589,10 +468,12 @@ export default function JobClient({
                 return (
                   <BeforeAfterSlider
                     key={i}
-                    index={i}
                     beforeSrc={`/api/jobs/${id}/sources/${i}`}
                     afterSrc={`/api/jobs/${id}/frames/${i}${vParam}`}
+                    beforeAlt={`Source ${i + 1}`}
+                    afterAlt={`Generated frame ${i + 1}`}
                     ratio={job.config.aspectRatio}
+                    lazy
                   />
                 );
               })}

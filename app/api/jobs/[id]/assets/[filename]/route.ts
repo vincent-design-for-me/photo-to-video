@@ -1,11 +1,12 @@
-import { access, readFile } from "node:fs/promises";
 import path from "node:path";
 import { NextResponse } from "next/server";
-import { requireOwnedJob } from "../../../../../../lib/jobs/ownership";
-import { getJob } from "../../../../../../lib/jobs/store";
-import { getStorageObjectKeyForPublicAsset } from "../../../../../../lib/jobs/publicAsset";
-import { isR2Configured } from "../../../../../../lib/cloudflare/config";
-import { getSignedUrl } from "../../../../../../lib/jobs/storage";
+import { isR2Configured } from "@/lib/cloudflare/config";
+import { serveJobMediaResponse } from "@/lib/http/mediaResponse";
+import { requireOwnedJob } from "@/lib/jobs/ownership";
+import { getStorageObjectKeyForPublicAsset } from "@/lib/jobs/publicAsset";
+import { getJob } from "@/lib/jobs/store";
+import { fileExists } from "@/lib/media/files";
+import { inferImageMimeType } from "@/lib/media/mime";
 
 export async function GET(
   _request: Request,
@@ -26,8 +27,10 @@ export async function GET(
     if (!storageKey) {
       return new NextResponse("Asset not found", { status: 404 });
     }
-    const signedUrl = await getSignedUrl(storageKey);
-    return NextResponse.redirect(signedUrl);
+    return serveJobMediaResponse({
+      storageKeyOrPath: storageKey,
+      contentType: inferImageMimeType(storageKey),
+    });
   }
 
   const job = await getJob(id);
@@ -37,17 +40,14 @@ export async function GET(
 
   const candidates = [
     path.join(job.rootDir, "source", safe),
-    path.join(job.rootDir, "generated", safe)
+    path.join(job.rootDir, "generated", safe),
   ];
 
   let filePath: string | undefined;
   for (const candidate of candidates) {
-    try {
-      await access(candidate);
+    if (await fileExists(candidate)) {
       filePath = candidate;
       break;
-    } catch {
-      // try next
     }
   }
 
@@ -55,15 +55,9 @@ export async function GET(
     return new NextResponse("Asset not found", { status: 404 });
   }
 
-  const ext = path.extname(filePath).toLowerCase();
-  const contentType =
-    ext === ".png" ? "image/png" : ext === ".webp" ? "image/webp" : "image/jpeg";
-
-  const file = await readFile(filePath);
-  return new NextResponse(file, {
-    headers: {
-      "Content-Type": contentType,
-      "Cache-Control": "public, max-age=3600"
-    }
+  return serveJobMediaResponse({
+    storageKeyOrPath: filePath,
+    contentType: inferImageMimeType(filePath),
+    cacheControl: "public, max-age=3600",
   });
 }

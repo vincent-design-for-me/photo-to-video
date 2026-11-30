@@ -21,6 +21,9 @@
   --auth-error-bg: #fef2f2;
   --auth-error-border: #fecaca;
   --auth-error-ink: #dc2626;
+  --auth-success-bg: #f0fdf4;
+  --auth-success-border: #bbf7d0;
+  --auth-success-ink: #15803d;
 
   /* Structural spacing & radius tokens */
   --auth-pad-pill: 8px 16px;
@@ -399,6 +402,16 @@
   background-color: var(--auth-error-bg);
   border: 1px solid var(--auth-error-border);
   color: var(--auth-error-ink);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.alert-success {
+  padding: var(--space-sm) var(--space-base);
+  border-radius: var(--auth-r-input);
+  background-color: var(--auth-success-bg);
+  border: 1px solid var(--auth-success-border);
+  color: var(--auth-success-ink);
   font-size: 14px;
   line-height: 1.45;
 }

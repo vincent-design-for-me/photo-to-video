@@ -2,8 +2,11 @@
 
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { runWithConcurrency } from "@/lib/async/concurrency";
 import { authClient } from "@/lib/auth/client";
 import { buildLoginHref } from "@/lib/auth/paths";
+import { MAX_UPLOAD_BYTES } from "@/lib/media/mime";
+import { formatErrorMessage } from "@/lib/observability/errors";
 import {
   ACCEPTED_TYPES,
   DEFAULT_INTERIOR_STYLE_ID,
@@ -53,6 +56,15 @@ export function useUploadJob(options: UseUploadJobOptions = {}) {
   const [importingUrl, setImportingUrl] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const previewUrlsRef = useRef<string[]>([]);
+  previewUrlsRef.current = previewUrls;
+
+  // Revoke any remaining Object URLs on unmount to avoid leaking browser memory.
+  useEffect(() => {
+    return () => {
+      previewUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
+    };
+  }, []);
 
   // Lightbox keyboard nav + scroll lock
   useEffect(() => {
@@ -72,8 +84,21 @@ export function useUploadJob(options: UseUploadJobOptions = {}) {
   }, [lightboxIndex, previewUrls.length]);
 
   function acceptFiles(incoming: File[]) {
-    const valid = incoming.filter((f) => ACCEPTED_TYPES.has(f.type));
-    if (valid.length === 0) return;
+    if (incoming.length === 0) return;
+
+    const supported = incoming.filter((f) => ACCEPTED_TYPES.has(f.type));
+    const unsupportedCount = incoming.length - supported.length;
+    const valid = supported.filter((f) => f.size <= MAX_UPLOAD_BYTES);
+    const oversizedCount = supported.length - valid.length;
+
+    if (valid.length === 0) {
+      if (oversizedCount > 0) {
+        setErrorMessage("Each photo must be 25 MB or smaller.");
+      } else if (unsupportedCount > 0) {
+        setErrorMessage("Unsupported file type. Please upload JPEG, PNG, or WebP photos.");
+      }
+      return;
+    }
 
     const remainingSlots = Math.max(0, MAX_PHOTOS - files.length);
     if (remainingSlots === 0) {
@@ -82,24 +107,29 @@ export function useUploadJob(options: UseUploadJobOptions = {}) {
     }
 
     const toAdd = valid.slice(0, remainingSlots);
+    const warnings: string[] = [];
+    if (unsupportedCount > 0) warnings.push("unsupported file types skipped");
+    if (oversizedCount > 0) warnings.push("files over 25 MB skipped");
     if (valid.length > remainingSlots) {
-      setErrorMessage(`Only the first ${remainingSlots} photo${remainingSlots === 1 ? "" : "s"} were added (max ${MAX_PHOTOS}).`);
-    } else {
-      setErrorMessage("");
+      warnings.push(`only the first ${remainingSlots} photo${remainingSlots === 1 ? "" : "s"} added (max ${MAX_PHOTOS})`);
     }
+    setErrorMessage(warnings.length > 0 ? warnings.join("; ") + "." : "");
 
+    const wasEmpty = files.length === 0;
     const newUrls = toAdd.map((f) => URL.createObjectURL(f));
     const nextFiles = [...files, ...toAdd];
     setFiles(nextFiles);
     setPreviewUrls([...previewUrls, ...newUrls]);
     setEditRequests([...editRequests, ...toAdd.map(() => "")]);
-    readImageDimensions(nextFiles[0])
-      .then(({ width, height }) => {
-        const ratio = detectAspectRatio(width, height);
-        setDetectedRatio(ratio);
-        setSelectedRatio(ratio);
-      })
-      .catch(() => {});
+    if (wasEmpty) {
+      readImageDimensions(nextFiles[0])
+        .then(({ width, height }) => {
+          const ratio = detectAspectRatio(width, height);
+          setDetectedRatio(ratio);
+          setSelectedRatio(ratio);
+        })
+        .catch(() => {});
+    }
   }
 
   async function addFileFromUrl(url: string, filename: string) {
@@ -117,7 +147,7 @@ export function useUploadJob(options: UseUploadJobOptions = {}) {
       const file = new File([blob], filename || "reused-photo.jpg", { type: mimeType });
       acceptFiles([file]);
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : "Could not import photo");
+      setErrorMessage(formatErrorMessage(error, "Could not import photo"));
     } finally {
       setImportingUrl(null);
     }
@@ -130,6 +160,9 @@ export function useUploadJob(options: UseUploadJobOptions = {}) {
     setPreviewUrls(previewUrls.filter((_, i) => i !== index));
     setEditRequests(editRequests.filter((_, i) => i !== index));
     setErrorMessage("");
+    if (nextLength === 0) {
+      setDetectedRatio(null);
+    }
     if (lightboxIndex !== null) {
       if (nextLength === 0) setLightboxIndex(null);
       else if (index === lightboxIndex) setLightboxIndex(Math.min(lightboxIndex, nextLength - 1));
@@ -236,30 +269,19 @@ export function useUploadJob(options: UseUploadJobOptions = {}) {
         };
 
         setMessage(`Uploading ${files.length} photo${files.length > 1 ? "s" : ""}…`);
-        const concurrency = 3;
-        let cursor = 0;
-        const uploadWorker = async () => {
-          while (true) {
-            const idx = cursor;
-            cursor += 1;
-            if (idx >= prepared.uploads.length) return;
-            const target = prepared.uploads[idx];
-            const file = files[target.index];
-            const putRes = await fetch(target.signedUrl, {
-              method: "PUT",
-              headers: {
-                "Content-Type": target.type || file.type || "image/jpeg",
-              },
-              body: file,
-            });
-            if (!putRes.ok) {
-              throw new Error(`Upload failed for ${file.name} (${putRes.status})`);
-            }
+        await runWithConcurrency(prepared.uploads, 3, async (target) => {
+          const file = files[target.index];
+          const putRes = await fetch(target.signedUrl, {
+            method: "PUT",
+            headers: {
+              "Content-Type": target.type || file.type || "image/jpeg",
+            },
+            body: file,
+          });
+          if (!putRes.ok) {
+            throw new Error(`Upload failed for ${file.name} (${putRes.status})`);
           }
-        };
-        await Promise.all(
-          Array.from({ length: Math.min(concurrency, prepared.uploads.length) }, uploadWorker)
-        );
+        });
 
         setMessage("Creating job…");
         createResponse = await fetch("/api/jobs", {
@@ -325,7 +347,7 @@ export function useUploadJob(options: UseUploadJobOptions = {}) {
       }
       router.push(`/jobs/${job.id}`);
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : "Could not create job");
+      setErrorMessage(formatErrorMessage(error, "Could not create job"));
       setMessage("");
       setBusy(false);
     }

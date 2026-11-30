@@ -1,5 +1,7 @@
 import { cache } from "react";
 import { headers } from "next/headers";
+import { formatErrorMessage } from "../observability/errors";
+import { hasSessionCookieHeader } from "./cookies";
 import { getAuth } from "./server";
 
 export type AuthUser = {
@@ -7,16 +9,6 @@ export type AuthUser = {
   email: string;
   name: string;
 };
-
-const SESSION_COOKIE_NAMES = [
-  "__Secure-better-auth.session_token",
-  "better-auth.session_token",
-];
-
-function hasSessionCookieHeader(cookieHeader: string | null): boolean {
-  if (!cookieHeader) return false;
-  return SESSION_COOKIE_NAMES.some((name) => cookieHeader.includes(`${name}=`));
-}
 
 // Wrapped in React `cache` so a layout and a page that both need the user
 // during the same server render share one session read instead of two.
@@ -39,7 +31,7 @@ export const getServerUser = cache(async (): Promise<AuthUser | null> => {
       name: session.user.name,
     };
   } catch (error) {
-    console.warn("[auth] Failed to read server session:", error instanceof Error ? error.message : error);
+    console.warn("[auth] Failed to read server session:", formatErrorMessage(error));
     return null;
   }
 });

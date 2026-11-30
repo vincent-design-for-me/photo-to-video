@@ -1,3 +1,5 @@
+import { MAX_JOB_IMAGES } from "@/lib/jobs/config";
+import { BROWSER_ACCEPTED_IMAGE_TYPES } from "@/lib/media/mime";
 import {
   DEFAULT_INTERIOR_STYLE_ID,
   INTERIOR_STYLE_PROMPTS,
@@ -6,7 +8,7 @@ import {
 
 export { DEFAULT_INTERIOR_STYLE_ID };
 
-export const MAX_PHOTOS = 6;
+export const MAX_PHOTOS = MAX_JOB_IMAGES;
 
 export const ASPECT_RATIO_OPTIONS = [
   { value: "16:9", label: "16:9", hint: "Landscape" },
@@ -45,22 +47,7 @@ export const STYLE_CARDS: StyleCardOption[] = INTERIOR_STYLE_PROMPTS.map((s) => 
   previewImage: STYLE_PREVIEW_IMAGES[s.id] ?? "/gallery/Japandi.png",
 }));
 
-export const STYLE_OPTIONS = INTERIOR_STYLE_PROMPTS.map((s) => ({
-  value: s.id,
-  label: s.name,
-}));
-
-export const ACCEPTED_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
-
-const COUNT_WORDS = [
-  "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
-  "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty",
-];
-
-export function photoCountLabel(n: number): string {
-  const word = n <= 20 ? COUNT_WORDS[n] : String(n);
-  return `${word} ${n === 1 ? "photo" : "photos"}`;
-}
+export const ACCEPTED_TYPES = BROWSER_ACCEPTED_IMAGE_TYPES;
 
 export function estimateVideoMinutes(photoCount: number, resolution: string): string {
   if (photoCount <= 0) return "0 min";

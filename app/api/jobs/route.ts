@@ -1,14 +1,22 @@
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
-import { isCloudMode } from "../../../lib/cloudflare/config";
-import { buildJobAsset, createJob, getJobsByUser } from "../../../lib/jobs/store";
-import { requireAuthenticatedUserId } from "../../../lib/jobs/ownership";
+import { isCloudMode } from "@/lib/cloudflare/config";
+import { MAX_JOB_IMAGES } from "@/lib/jobs/config";
+import { buildJobAsset, createJob, getJob, getJobsByUser } from "@/lib/jobs/store";
+import { requireAuthenticatedUserId } from "@/lib/jobs/ownership";
 import {
   deleteFromStorage,
   storageKey,
   uploadBufferToStorage,
-} from "../../../lib/jobs/storage";
+} from "@/lib/jobs/storage";
+import { JobAlreadyExistsError, toPublicJob } from "@/lib/jobs/types";
+import {
+  ALLOWED_UPLOAD_MIME_TYPES,
+  MAX_UPLOAD_BYTES,
+  extensionForImage,
+} from "@/lib/media/mime";
+import { formatErrorMessage } from "@/lib/observability/errors";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -40,11 +48,10 @@ export async function GET() {
   try {
     const jobs = await getJobsByUser(auth.userId);
     return NextResponse.json({
-      jobs: jobs.map((job) => ({ ...job, rootDir: undefined })),
+      jobs: jobs.map(toPublicJob),
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Failed to load jobs";
-    return new NextResponse(message, { status: 500 });
+    return new NextResponse(formatErrorMessage(error, "Failed to load jobs"), { status: 500 });
   }
 }
 
@@ -82,8 +89,8 @@ async function handleDirectUploadCreate(request: Request, userId: string | undef
   if (!Array.isArray(files) || files.length === 0) {
     return new NextResponse("Upload at least one image", { status: 400 });
   }
-  if (files.length > 6) {
-    return new NextResponse("Upload a maximum of 6 images", { status: 400 });
+  if (files.length > MAX_JOB_IMAGES) {
+    return new NextResponse(`Upload a maximum of ${MAX_JOB_IMAGES} images`, { status: 400 });
   }
 
   const assets = [];
@@ -91,19 +98,39 @@ async function handleDirectUploadCreate(request: Request, userId: string | undef
   const expectedPrefix = `${jobId}/source/`;
 
   for (const [index, file] of files.entries()) {
+    if (typeof file.key !== "string" || !file.key.startsWith(expectedPrefix)) {
+      return new NextResponse(`Invalid storage key at index ${index}`, { status: 400 });
+    }
+    const relativeName = file.key.slice(expectedPrefix.length);
     if (
-      typeof file.key !== "string" ||
-      !file.key.startsWith(expectedPrefix) ||
-      file.key.includes("..")
+      !relativeName ||
+      relativeName === "." ||
+      relativeName === ".." ||
+      relativeName.includes("..") ||
+      relativeName.includes("/") ||
+      relativeName.includes("\\")
     ) {
       return new NextResponse(`Invalid storage key at index ${index}`, { status: 400 });
     }
     const name = typeof file.name === "string" && file.name.trim() ? file.name.trim() : path.basename(file.key);
-    const type = typeof file.type === "string" && file.type.trim() ? file.type.trim() : "image/jpeg";
-    const size = typeof file.size === "number" && Number.isFinite(file.size) && file.size >= 0 ? file.size : 0;
+    const type = (typeof file.type === "string" && file.type.trim() ? file.type.trim() : "image/jpeg").toLowerCase();
+    if (!ALLOWED_UPLOAD_MIME_TYPES.has(type)) {
+      return new NextResponse(`Unsupported image type "${type}" for ${name}`, { status: 400 });
+    }
+    const size =
+      typeof file.size === "number" && Number.isFinite(file.size) && file.size >= 0 ? file.size : 0;
+    if (size > MAX_UPLOAD_BYTES) {
+      return new NextResponse(`Image "${name}" exceeds the 25 MB per-file limit`, { status: 400 });
+    }
 
     keys.push(file.key);
     assets.push(await buildJobAsset(file.key, name, type, size));
+  }
+
+  // Reject duplicate job IDs up front before attempting creation or cleanup so an
+  // existing job (and its R2 objects) can never be overwritten or deleted by a caller.
+  if (await getJob(jobId)) {
+    return new NextResponse("Job already exists", { status: 409 });
   }
 
   const styleId = typeof body.styleId === "string" && body.styleId.length > 0 ? body.styleId : undefined;
@@ -125,9 +152,11 @@ async function handleDirectUploadCreate(request: Request, userId: string | undef
     );
     return NextResponse.json({ id: job.id, status: job.status });
   } catch (error) {
+    if (error instanceof JobAlreadyExistsError) {
+      return new NextResponse("Job already exists", { status: 409 });
+    }
     await deleteFromStorage(keys);
-    const message = error instanceof Error ? error.message : "Failed to create job";
-    return new NextResponse(`Job creation failed: ${message}`, { status: 500 });
+    return new NextResponse(`Job creation failed: ${formatErrorMessage(error, "Failed to create job")}`, { status: 500 });
   }
 }
 
@@ -149,16 +178,25 @@ async function handleMultipartCreate(request: Request, userId: string | undefine
   }
 
   if (files.length === 0) return new NextResponse("Upload at least one image", { status: 400 });
-  if (files.length > 6) return new NextResponse("Upload a maximum of 6 images", { status: 400 });
+  if (files.length > MAX_JOB_IMAGES) return new NextResponse(`Upload a maximum of ${MAX_JOB_IMAGES} images`, { status: 400 });
 
   const jobId = randomUUID();
   const assets = [];
   const uploadedKeys: string[] = [];
 
   for (const [index, file] of files.entries()) {
-    const extension = extensionFor(file.name, file.type);
+    const contentType = (file.type || "image/jpeg").trim().toLowerCase();
+    if (!ALLOWED_UPLOAD_MIME_TYPES.has(contentType)) {
+      await deleteFromStorage(uploadedKeys);
+      return new NextResponse(`Unsupported image type "${contentType}" for ${file.name || `photo-${index + 1}`}`, { status: 400 });
+    }
+    if (file.size > MAX_UPLOAD_BYTES) {
+      await deleteFromStorage(uploadedKeys);
+      return new NextResponse(`Image "${file.name || `photo-${index + 1}`}" exceeds the 25 MB per-file limit`, { status: 400 });
+    }
+
+    const extension = extensionForImage(file.name, contentType);
     const safeName = `source-${index + 1}${extension}`;
-    const contentType = file.type || "image/jpeg";
     const buffer = Buffer.from(await file.arrayBuffer());
 
     const key = storageKey(jobId, `source/${safeName}`);
@@ -167,8 +205,7 @@ async function handleMultipartCreate(request: Request, userId: string | undefine
       uploadedKeys.push(key);
     } catch (error) {
       await deleteFromStorage(uploadedKeys);
-      const message = error instanceof Error ? error.message : "Storage upload failed";
-      return new NextResponse(`Storage upload failed: ${message}`, { status: 500 });
+      return new NextResponse(`Storage upload failed: ${formatErrorMessage(error, "Storage upload failed")}`, { status: 500 });
     }
     assets.push(await buildJobAsset(key, file.name || safeName, contentType, buffer.byteLength));
   }
@@ -186,19 +223,10 @@ async function handleMultipartCreate(request: Request, userId: string | undefine
     return NextResponse.json({ id: job.id, status: job.status });
   } catch (error) {
     await deleteFromStorage(uploadedKeys);
-    const message = error instanceof Error ? error.message : "Failed to create job";
-    return new NextResponse(`Job creation failed: ${message}`, { status: 500 });
+    return new NextResponse(`Job creation failed: ${formatErrorMessage(error, "Failed to create job")}`, { status: 500 });
   }
 }
 
 function stringValue(value: FormDataEntryValue | null): string | undefined {
   return typeof value === "string" && value.length > 0 ? value : undefined;
-}
-
-function extensionFor(name: string, type: string): string {
-  const fromName = path.extname(name);
-  if (fromName) return fromName.toLowerCase();
-  if (type === "image/png") return ".png";
-  if (type === "image/webp") return ".webp";
-  return ".jpg";
 }

@@ -1,32 +1,10 @@
-import { readFile } from "node:fs/promises";
-import path from "node:path";
+import { getJudgeThreshold } from "../config/env";
 import { fetchWithRetry } from "../http/fetchWithRetry";
-import { getJudgeLLMConfig } from "./geminiCompat";
+import type { FrameJudgement } from "../jobs/types";
+import { readImageAsDataUri } from "../media/files";
+import { getJudgeLLMConfig } from "./llmConfig";
 
-/**
- * Structural-consistency verdict for a single before/after pair.
- *
- * The judge scores ONE thing: whether the AI-restyled "after" image preserved
- * the room's structure and geometry. Style/colour/furniture changes are the
- * product's whole point and are NOT penalised — see the prompt below.
- */
-export type FrameJudgement = {
-  /** 0-100 overall structural fidelity (100 = geometry perfectly preserved). */
-  consistencyScore: number;
-  /** 0-100 sub-scores, surfaced for threshold calibration during testing. */
-  geometryPreserved: number;
-  perspectivePreserved: number;
-  /** Concrete structural problems; empty when none found. */
-  flaggedIssues: string[];
-  /** One or two sentences of human-readable reasoning. */
-  rationale: string;
-  /** consistencyScore >= threshold. */
-  passed: boolean;
-  /** Threshold used to compute `passed`. */
-  threshold: number;
-};
-
-const DEFAULT_THRESHOLD = 70;
+export type { FrameJudgement };
 
 const JUDGE_SYSTEM_PROMPT = `You are a STRICT quality-control judge for an AI interior-restyling product used for real-estate listings, where the video must HONESTLY represent the real property. A beautiful image that depicts a DIFFERENT room than the original is a FAILURE, not a success.
 
@@ -62,18 +40,6 @@ Respond with ONLY a JSON object — no markdown, no code fences, no prose — of
   "rationale": "<one or two sentences>"
 }`;
 
-function inferMimeType(filePath: string): string {
-  const ext = path.extname(filePath).toLowerCase();
-  if (ext === ".png") return "image/png";
-  if (ext === ".webp") return "image/webp";
-  return "image/jpeg";
-}
-
-async function toDataUri(filePath: string): Promise<string> {
-  const data = await readFile(filePath);
-  return `data:${inferMimeType(filePath)};base64,${data.toString("base64")}`;
-}
-
 /** Pull the first balanced JSON object out of a model response that may be fenced. */
 function parseJudgeJson(raw: string): Record<string, unknown> {
   const start = raw.indexOf("{");
@@ -103,10 +69,10 @@ export async function judgeFrame(input: JudgeFrameInput): Promise<FrameJudgement
     throw new Error("Judge LLM is not configured. Set LLM_BASE_URL/LLM_API_KEY (and optionally JUDGE_MODEL) in .env.local.");
   }
 
-  const threshold = input.threshold ?? DEFAULT_THRESHOLD;
+  const threshold = input.threshold ?? getJudgeThreshold();
   const [beforeUri, afterUri] = await Promise.all([
-    toDataUri(input.beforeImagePath),
-    toDataUri(input.afterImagePath),
+    readImageAsDataUri(input.beforeImagePath),
+    readImageAsDataUri(input.afterImagePath),
   ]);
 
   const response = await fetchWithRetry(

@@ -1,58 +1,31 @@
-# Interior Video Automator
+# Photo to Video — AI Interior Video Studio
 
-Automated version of the Nano Banana -> Kling -> edit workflow for interior ad videos.
+Automated AI interior restyling and real-estate listing video generator built with Next.js 15 App Router, React 19, Cloudflare D1 + Drizzle ORM, Cloudflare R2, Better Auth, Inngest, and FFmpeg.
 
-## What it does
+## How the Pipeline Works
 
-1. Upload 1-6 interior photos.
-2. Generate one upgraded commercial interior frame per photo with Nano Banana / Gemini.
-3. Send each source/generated frame pair into a Kling Skill or image-to-video endpoint.
-4. Build a vertical MP4 timeline with FFmpeg.
+1. **Upload 1–6 room photos** directly to Cloudflare R2 via presigned PUT URLs (with local filesystem fallback in offline dev), selecting an interior style, aspect ratio, resolution, and optional per-photo notes.
+2. **Phase 1 — Restyled Frames & Consistency Judge**: A vision LLM (`LLM_*`) writes a structure-locked prompt per photo, the image provider (`IMAGE_*`, default Novart `nova-image-2`) renders the restyled frame, the job enters `awaiting_review`, and a best-effort structural-consistency judge (`JUDGE_*` / `LLM_*`) scores architectural fidelity.
+3. **Human Review (`/jobs/[id]`)**: Compare Before/After sliders, inspect judge findings, regenerate individual frames with appended instructions, and approve to begin video generation.
+4. **Phase 2 — Video Clips & Final Timeline**: Generate transition clips via Novart Studio (`nova-video-k-3`), Kling `image2video`, or Kling `skill`, then normalize and concatenate multi-clip sequences into a final MP4 with FFmpeg.
 
-If API keys are missing, the app uses preview fallbacks so the UI and job flow can still be tested locally.
+When cloud/API credentials are omitted outside production, the app automatically falls back to local `.data/` storage (`node:sqlite` + JSON) and preview placeholders so the full UI and job lifecycle can be exercised locally.
 
-## Required API information
+## Environment Configuration
 
-- `NEXT_PUBLIC_SUPABASE_URL`: Supabase project URL for browser auth and middleware.
-- `NEXT_PUBLIC_SUPABASE_ANON_KEY`: Supabase anon key for browser auth and SSR session refresh.
-- `SUPABASE_URL`: Supabase project URL for server-side job persistence and storage operations.
-- `SUPABASE_SERVICE_ROLE_KEY`: Supabase service role key for server-side job/storage access.
-- `GEMINI_API_KEY`: Google Gemini API key for Nano Banana image generation.
-- `GEMINI_API_BASE_URL`: optional third-party Gemini-compatible base URL.
-- `GEMINI_IMAGE_MODEL`: defaults to `gemini-2.5-flash-image`.
-- `KLING_PROVIDER`: set to `skill` for Kling API Skills, or `image2video` for the direct image-to-video endpoint.
-- `KLING_API_KEY`: your Kling provider API key.
-- `KLING_ACCESS_KEY` and `KLING_SECRET_KEY`: official-style Kling AK/SK credentials. Use these instead of `KLING_API_KEY` when your provider gives separate keys.
-- `KLING_API_BASE_URL`: base URL for the Kling-compatible provider. For Kling's Beijing service, use `https://api-beijing.klingai.com`.
-- `KLING_MODEL`: defaults to `video-3.0-omni` for Kling Video 3.0 Omni.
-- `KLING_DURATION_SECONDS`: defaults to `3`.
-- `KLING_RESOLUTION`: defaults to `1080p`.
-- `KLING_NATIVE_AUDIO` and `KLING_AUDIO_SYNC`: default to `true`.
-- `KLING_SKILL_EFFECT_SCENE`: the Skill/effect scene id from Kling's Skill API page.
-- `KLING_SKILL_CREATE_PATH`: Skill task creation path. Defaults to `/v1/videos/effects`.
-- `KLING_SKILL_STATUS_PATH`: Skill status path. Defaults to `/v1/videos/{task_id}`.
-- `KLING_SKILL_REQUEST_TEMPLATE`: optional JSON body template if the selected Skill needs custom fields.
-- `PUBLIC_ASSET_BASE_URL`: public URL base for frames sent to Kling.
+Copy `.env.example` to `.env.local` and fill in the services you need:
 
-Kling Skill templates can use these placeholders: `{{effectScene}}`, `{{firstFrameUrl}}`, `{{lastFrameUrl}}`, `{{prompt}}`, `{{clipSeconds}}`, and `{{aspectRatio}}`.
+- **Cloudflare D1**: `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_D1_DATABASE_ID`, `CLOUDFLARE_API_TOKEN`
+- **Cloudflare R2**: `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME` (optional `R2_ENDPOINT`)
+- **Better Auth**: `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL` (optional `BETTER_AUTH_TRUSTED_ORIGINS`, `RESEND_API_KEY`, `EMAIL_FROM`)
+- **Inngest Durable Queue**: `INNGEST_EVENT_KEY`, `INNGEST_SIGNING_KEY` (or `INNGEST_DEV=1` locally; falls back to Next.js `after()` when unset)
+- **Vision Prompt & Judge LLM**: `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` (optional `JUDGE_MODEL`, `JUDGE_LLM_BASE_URL`, `JUDGE_LLM_API_KEY`, `JUDGE_THRESHOLD`)
+- **Image Generation**: `IMAGE_BASE_URL`, `IMAGE_API_KEY`, `IMAGE_MODEL`, `IMAGE_API_FORMAT` (`openai-images` or `gemini-native`)
+- **Video Generation**: `KLING_PROVIDER` (`novart`, `image2video`, or `skill`), `KLING_API_BASE_URL`, `KLING_API_KEY` (or `KLING_ACCESS_KEY` + `KLING_SECRET_KEY` for official Kling JWT), `KLING_MODEL`, `KLING_DURATION_SECONDS`, `KLING_RESOLUTION`, `KLING_SOUND`
 
-Kling providers differ in parameter names for first frame and last frame. The direct endpoint adapter sends `image`, `first_frame`, and `last_frame`; Skill mode sends a configurable JSON body from `lib/providers/klingSkill.ts`.
+See [.env.example](.env.example) for the full list of optional concurrency, polling, and Kling Skill template variables.
 
-In Supabase mode, Kling frame URLs are generated from Supabase Storage signed URLs. `PUBLIC_ASSET_BASE_URL` is only needed for non-Supabase/public-route deployments.
-
-For Google's Gemini API, leave `GEMINI_API_BASE_URL` / `IMAGE_BASE_URL` blank and set only the API key and model. For third-party Gemini providers, set the base URL to the Gemini-compatible API root, for example `https://provider.example/v1beta`; do not use a website or dashboard URL such as `https://www.example.com`. The app calls `/models/{model}:generateContent` and sends both `Authorization: Bearer <key>` and `x-goog-api-key`.
-
-## Kling JWT check
-
-Kling official API authentication uses Access Key + Secret Key, not a single API key. Generate a short-lived JWT from `.env.local` with:
-
-```bash
-npm run kling:jwt
-```
-
-Paste the plain JWT into Kling's developer-platform JWT verifier. API requests use the full header printed by the command: `Authorization: Bearer <jwt>`.
-
-## Local development
+## Local Development
 
 ```bash
 npm install
@@ -61,9 +34,15 @@ npm run dev
 
 Open `http://localhost:3000`.
 
-## Verification
+### Helpful Scripts
 
-```bash
-npm test
-npm run build
-```
+- `npm run verify`: run TypeScript typecheck, CSS Module token lint, AST architecture guardrails, and the full test suite.
+- `npm run build`: verify the production Next.js build.
+- `npm run db:generate` / `npm run db:migrate` / `npm run db:studio`: Drizzle Kit commands for Cloudflare D1 (`lib/db/schema.ts`).
+- `npm run inngest:dev`: run the local Inngest dev server against `http://localhost:3000/api/inngest`.
+- `npm run kling:jwt`: generate and inspect an official Kling AK/SK JWT bearer token from `.env.local`.
+- `npm run judge:gallery`: evaluate `judgeFrame()` across the gallery before/after control pairs.
+
+## Architecture Documentation
+
+See [docs/architecture/OVERVIEW.md](docs/architecture/OVERVIEW.md), [docs/architecture/ADR.md](docs/architecture/ADR.md), and [docs/STYLING.md](docs/STYLING.md) for module boundaries, state ownership, styling rules, and architecture decisions enforced automatically by `npm run check:arch`.

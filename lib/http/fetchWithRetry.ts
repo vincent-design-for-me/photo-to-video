@@ -116,27 +116,23 @@ export async function fetchWithRetry(
 }
 
 /**
- * Run async work over `items` with a fixed concurrency cap while preserving order.
+ * Attach a Bearer Authorization header only when `targetUrl` shares the exact
+ * origin (scheme + host + port) of `apiBaseUrl`. External presigned object-storage
+ * URLs (S3/OSS/R2) both reject extra Authorization headers and must never receive
+ * upstream provider API keys.
  */
-export async function runWithConcurrency<T, R>(
-  items: readonly T[],
-  concurrency: number,
-  worker: (item: T, index: number) => Promise<R>
-): Promise<R[]> {
-  if (items.length === 0) return [];
-  const limit = Math.max(1, Math.min(concurrency, items.length));
-  const results = new Array<R>(items.length);
-  let nextIndex = 0;
-
-  const runners = Array.from({ length: limit }, async () => {
-    while (true) {
-      const current = nextIndex;
-      nextIndex += 1;
-      if (current >= items.length) return;
-      results[current] = await worker(items[current], current);
+export function sameOriginBearerHeaders(
+  targetUrl: string,
+  apiBaseUrl: string,
+  apiKey: string
+): Record<string, string> {
+  if (!apiKey) return {};
+  try {
+    if (new URL(targetUrl).origin === new URL(apiBaseUrl).origin) {
+      return { Authorization: `Bearer ${apiKey}` };
     }
-  });
-
-  await Promise.all(runners);
-  return results;
+  } catch {
+    return {};
+  }
+  return {};
 }

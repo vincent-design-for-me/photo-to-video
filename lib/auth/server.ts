@@ -4,39 +4,46 @@ import { betterAuth } from "better-auth";
 import { nextCookies } from "better-auth/next-js";
 import { isD1Configured } from "../cloudflare/config";
 import { getD1Database } from "../cloudflare/d1";
-
-const DEFAULT_TRUSTED_ORIGINS = [
-  "https://photo-to-video-brown.vercel.app",
-  "https://photo-to-video-vincent-design-for-mes-projects.vercel.app",
-  "https://photo-to-video-git-main-vincent-design-for-mes-projects.vercel.app",
-];
+import type { EnvRecord } from "../config/env";
+import { fetchWithRetry } from "../http/fetchWithRetry";
 
 /** How long a signed session cookie is trusted before D1 is consulted again. */
 const SESSION_COOKIE_CACHE_SECONDS = 5 * 60;
 
-function resolveBaseURL(): string {
-  const configured = process.env.BETTER_AUTH_URL?.trim();
-  if (configured) return configured.replace(/\/$/, "");
-  const vercelUrl = process.env.VERCEL_URL?.trim();
-  if (vercelUrl) {
-    return vercelUrl.startsWith("http") ? vercelUrl.replace(/\/$/, "") : `https://${vercelUrl}`;
+function normalizeOriginUrl(raw?: string): string | undefined {
+  const trimmed = raw?.trim().replace(/\/$/, "");
+  if (!trimmed) return undefined;
+  return trimmed.startsWith("http://") || trimmed.startsWith("https://")
+    ? trimmed
+    : `https://${trimmed}`;
+}
+
+export function resolveBaseURL(env: EnvRecord = process.env): string {
+  const configured = normalizeOriginUrl(env.BETTER_AUTH_URL);
+  if (configured) return configured;
+  if (env.VERCEL_ENV === "production") {
+    const productionUrl = normalizeOriginUrl(env.VERCEL_PROJECT_PRODUCTION_URL);
+    if (productionUrl) return productionUrl;
   }
+  const vercelUrl = normalizeOriginUrl(env.VERCEL_URL);
+  if (vercelUrl) return vercelUrl;
   return "http://localhost:3000";
 }
 
-function resolveTrustedOrigins(): string[] {
-  const origins = new Set<string>(DEFAULT_TRUSTED_ORIGINS);
+export function resolveTrustedOrigins(env: EnvRecord = process.env): string[] {
+  const origins = new Set<string>();
   const envOrigins = [
-    process.env.BETTER_AUTH_URL,
-    process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : undefined,
-    process.env.VERCEL_BRANCH_URL ? `https://${process.env.VERCEL_BRANCH_URL}` : undefined,
-    ...(process.env.BETTER_AUTH_TRUSTED_ORIGINS?.split(",") ?? []),
+    env.BETTER_AUTH_URL,
+    env.VERCEL_PROJECT_PRODUCTION_URL,
+    env.VERCEL_URL,
+    env.VERCEL_BRANCH_URL,
+    ...(env.BETTER_AUTH_TRUSTED_ORIGINS?.split(",") ?? []),
   ];
   for (const raw of envOrigins) {
-    const trimmed = raw?.trim().replace(/\/$/, "");
-    if (trimmed) origins.add(trimmed);
+    const normalized = normalizeOriginUrl(raw);
+    if (normalized) origins.add(normalized);
   }
-  if (process.env.NODE_ENV !== "production") {
+  if (env.NODE_ENV !== "production") {
     origins.add("http://localhost:3000");
     origins.add("http://127.0.0.1:3000");
   }
@@ -127,20 +134,28 @@ async function sendResetPasswordEmail(userEmail: string, resetUrl: string): Prom
     return;
   }
 
-  const response = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    signal: AbortSignal.timeout(15_000),
-    headers: {
-      Authorization: `Bearer ${resendKey}`,
-      "Content-Type": "application/json",
+  const response = await fetchWithRetry(
+    "https://api.resend.com/emails",
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${resendKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        from,
+        to: [userEmail],
+        subject: "Reset your Photo to Video password",
+        html: `<p>Click the link below to reset your password:</p><p><a href="${resetUrl}">${resetUrl}</a></p><p>If you did not request this, you can safely ignore this email.</p>`,
+      }),
     },
-    body: JSON.stringify({
-      from,
-      to: [userEmail],
-      subject: "Reset your Photo to Video password",
-      html: `<p>Click the link below to reset your password:</p><p><a href="${resetUrl}">${resetUrl}</a></p><p>If you did not request this, you can safely ignore this email.</p>`,
-    }),
-  });
+    {
+      timeoutMs: 15_000,
+      maxAttempts: 2,
+      baseDelayMs: 500,
+      label: "auth:resend",
+    }
+  );
 
   if (!response.ok) {
     const body = await response.text().catch(() => "");

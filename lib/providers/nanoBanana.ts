@@ -1,11 +1,14 @@
 import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { fetchWithRetry } from "../http/fetchWithRetry";
-import { buildGeminiGenerateContentUrl, extractGeminiInlineImageData, getImageGenerationConfig, getLLMConfig, readGeminiJsonResponse } from "./geminiCompat";
+import { isPreviewFallbackAllowed } from "../config/env";
+import { fetchWithRetry, sameOriginBearerHeaders } from "../http/fetchWithRetry";
+import { readImageAsDataUri } from "../media/files";
+import { inferImageMimeType } from "../media/mime";
+import { buildGeminiGenerateContentUrl, extractGeminiInlineImageData, getImageGenerationConfig, readGeminiJsonResponse } from "./geminiCompat";
 import type { ImageGenerationConfig } from "./geminiCompat";
+import { getLLMConfig } from "./llmConfig";
 
 type GenerateInteriorFrameInput = {
-  jobId: string;
   sourceImagePath: string;
   prompt: string;
   aspectRatio: string;
@@ -13,16 +16,12 @@ type GenerateInteriorFrameInput = {
   outputPath: string;
 };
 
-function allowPreviewFallback(): boolean {
-  return process.env.NODE_ENV !== "production" || process.env.ALLOW_PREVIEW_FALLBACK === "true";
-}
-
 export async function generateInteriorFrame(input: GenerateInteriorFrameInput): Promise<string> {
   await mkdir(path.dirname(input.outputPath), { recursive: true });
   const config = getImageGenerationConfig();
 
   if (!config.apiKey) {
-    if (!allowPreviewFallback()) {
+    if (!isPreviewFallbackAllowed()) {
       throw new Error("IMAGE_API_KEY is not configured in production.");
     }
     await copyFile(input.sourceImagePath, input.outputPath);
@@ -30,7 +29,7 @@ export async function generateInteriorFrame(input: GenerateInteriorFrameInput): 
   }
 
   const imageData = await readFile(input.sourceImagePath);
-  const mimeType = inferMimeType(input.sourceImagePath);
+  const mimeType = inferImageMimeType(input.sourceImagePath);
 
   if (config.baseUrl) {
     if (config.format === "openai-images") {
@@ -164,7 +163,7 @@ async function generateFrameOpenAIImages(
   const dlResponse = await fetchWithRetry(
     resultUrl,
     {
-      headers: { Authorization: `Bearer ${config.apiKey ?? ""}` }
+      headers: sameOriginBearerHeaders(resultUrl, baseUrl, config.apiKey ?? "")
     },
     {
       timeoutMs: 60_000,
@@ -188,13 +187,10 @@ type GenerateNanoBananaPromptInput = {
 };
 
 export async function generateNanoBananaPromptForImage(input: GenerateNanoBananaPromptInput): Promise<string> {
-  const imageData = await readFile(input.sourceImagePath);
-  const mimeType = inferMimeType(input.sourceImagePath);
-  const base64Data = imageData.toString("base64");
-
   const llm = getLLMConfig();
 
   if (llm) {
+    const dataUri = await readImageAsDataUri(input.sourceImagePath);
     const userRequestPart = input.userRequest?.trim()
       ? [{
           type: "text" as const,
@@ -220,7 +216,7 @@ export async function generateNanoBananaPromptForImage(input: GenerateNanoBanana
                 ...userRequestPart,
                 {
                   type: "image_url",
-                  image_url: { url: `data:${mimeType};base64,${base64Data}` }
+                  image_url: { url: dataUri }
                 }
               ]
             }
@@ -256,11 +252,13 @@ export async function generateNanoBananaPromptForImage(input: GenerateNanoBanana
   return input.stylePrompt;
 }
 
-function extractNanoBananaPrompt(text: string): string {
+export function extractNanoBananaPrompt(text: string): string {
   const patterns = [
+    /4\.\s*Nano Banana Prompt[:\s]+([^]+)/i,
     /3\.\s*Nano Banana Prompt[:\s]+([^]+)/i,
     /Nano Banana Prompt[:\s]+([^]+)/i,
-    /3\.\s+(.+)/
+    /(?:^|\n)4\.\s+([^]+)/,
+    /(?:^|\n)3\.\s+([^]+)/,
   ];
   for (const pattern of patterns) {
     const match = text.match(pattern);
@@ -269,11 +267,4 @@ function extractNanoBananaPrompt(text: string): string {
     }
   }
   return text.trim();
-}
-
-function inferMimeType(filePath: string): string {
-  const ext = path.extname(filePath).toLowerCase();
-  if (ext === ".png") return "image/png";
-  if (ext === ".webp") return "image/webp";
-  return "image/jpeg";
 }

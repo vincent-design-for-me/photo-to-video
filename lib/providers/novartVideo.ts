@@ -1,27 +1,25 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import path from "node:path";
-import { DEFAULT_RETRYABLE_STATUSES, fetchWithRetry, isTransientFetchError } from "../http/fetchWithRetry";
-import { createPlaceholderClip } from "../video/ffmpeg";
+import { parseBooleanEnv, type EnvRecord } from "../config/env";
+import { fetchWithRetry, sameOriginBearerHeaders } from "../http/fetchWithRetry";
+import { readImageAsDataUri } from "../media/files";
+import {
+  ProviderHttpError,
+  createPlaceholderClipOrThrow,
+  downloadRemoteVideo,
+  findString,
+  getNested,
+  pollAsyncVideoTask,
+  type PollAsyncTaskOptions,
+  type ProviderSubmissionResult,
+  type UnknownJson,
+  type VideoClipInput,
+  type VideoTaskStatus,
+} from "./videoCommon";
 
-export type NovartVideoClipInput = {
-  jobId: string;
-  firstFramePath: string;
-  lastFramePath: string;
-  prompt: string;
-  aspectRatio: string;
-  clipSeconds: number;
-  resolution?: string;
-  outputPath: string;
-};
-
-export type NovartVideoSubmission =
-  | { kind: "placeholder"; outputPath: string }
-  | { kind: "remote"; taskId: string };
-
-export type NovartVideoStatusCheck =
-  | { status: "processing" }
-  | { status: "succeed"; videoUrl: string }
-  | { status: "failed"; error: string };
+export type NovartVideoClipInput = VideoClipInput;
+export type NovartVideoSubmission = ProviderSubmissionResult;
+export type NovartVideoStatusCheck = VideoTaskStatus;
 
 export type NovartVideoConfig = {
   baseUrl: string;
@@ -32,8 +30,6 @@ export type NovartVideoConfig = {
   generateAudio: boolean;
 };
 
-type UnknownJson = Record<string, unknown>;
-
 const TERMINAL_SUCCESS_STATUSES = new Set([
   "succeeded",
   "succeed",
@@ -41,7 +37,7 @@ const TERMINAL_SUCCESS_STATUSES = new Set([
   "complete",
   "done",
   "finished",
-  "success"
+  "success",
 ]);
 
 const TERMINAL_FAILURE_STATUSES = new Set([
@@ -51,7 +47,7 @@ const TERMINAL_FAILURE_STATUSES = new Set([
   "cancelled",
   "canceled",
   "expired",
-  "rejected"
+  "rejected",
 ]);
 
 const IN_PROGRESS_STATUSES = new Set([
@@ -62,21 +58,15 @@ const IN_PROGRESS_STATUSES = new Set([
   "processing",
   "in_progress",
   "starting",
-  "created"
+  "created",
 ]);
 
-function allowPreviewFallback(): boolean {
-  return process.env.NODE_ENV !== "production" || process.env.ALLOW_PREVIEW_FALLBACK === "true";
-}
-
-function parseAudioFlag(env: Record<string, string | undefined>): boolean {
-  const sound = env.KLING_SOUND?.trim().toLowerCase();
-  if (sound) {
-    return !["off", "false", "0", "no"].includes(sound);
+function parseAudioFlag(env: EnvRecord): boolean {
+  if (env.KLING_SOUND?.trim()) {
+    return parseBooleanEnv(env.KLING_SOUND, true);
   }
-  const nativeAudio = env.KLING_NATIVE_AUDIO?.trim().toLowerCase();
-  if (nativeAudio) {
-    return ["true", "1", "yes", "on"].includes(nativeAudio);
+  if (env.KLING_NATIVE_AUDIO?.trim()) {
+    return parseBooleanEnv(env.KLING_NATIVE_AUDIO, true);
   }
   return true;
 }
@@ -87,9 +77,7 @@ function parseAudioFlag(env: Record<string, string | undefined>): boolean {
  * drive both image and video generation without duplicating secrets.
  * Deliberately ignores KLING_ACCESS_KEY / KLING_SECRET_KEY (official Kling JWT).
  */
-export function getNovartVideoConfig(
-  env: Record<string, string | undefined> = process.env
-): NovartVideoConfig | null {
+export function getNovartVideoConfig(env: EnvRecord = process.env): NovartVideoConfig | null {
   const baseUrl = (env.KLING_API_BASE_URL || env.IMAGE_BASE_URL || "").trim().replace(/\/$/, "");
   const apiKey = (env.KLING_API_KEY || env.IMAGE_API_KEY || "").trim();
   if (!baseUrl || !apiKey) {
@@ -106,7 +94,7 @@ export function getNovartVideoConfig(
     model: (env.KLING_MODEL || "nova-video-k-3").trim(),
     durationSeconds,
     resolution: env.KLING_RESOLUTION?.trim() || undefined,
-    generateAudio: parseAudioFlag(env)
+    generateAudio: parseAudioFlag(env),
   };
 }
 
@@ -191,7 +179,7 @@ export function buildNovartVideoRequestBody(params: {
     duration: normalizeNovartVideoDuration(params.durationSeconds, params.model),
     resolution: normalizeNovartVideoResolution(params.resolution, params.model),
     aspect_ratio: normalizeNovartVideoAspectRatio(params.aspectRatio, params.model),
-    generate_audio: params.generateAudio
+    generate_audio: params.generateAudio,
   };
 }
 
@@ -207,7 +195,7 @@ export function extractNovartVideoTaskId(payload: unknown): string | undefined {
     "task.task_id",
     "task.id",
     "novart.task_id",
-    "novart.id"
+    "novart.id",
   ]);
 }
 
@@ -224,7 +212,7 @@ export function extractNovartVideoUrl(payload: unknown, baseUrl: string): string
     getNested(obj, "data.results"),
     getNested(obj, "data.videos"),
     getNested(obj, "novart.results"),
-    getNested(obj, "task.results")
+    getNested(obj, "task.results"),
   ];
 
   for (const candidate of arrayCandidates) {
@@ -235,7 +223,7 @@ export function extractNovartVideoUrl(payload: unknown, baseUrl: string): string
         "signed_download_url",
         "url",
         "download_url",
-        "video_url"
+        "video_url",
       ]);
       if (raw) return resolveUrlAgainstBase(raw, baseUrl);
     }
@@ -255,7 +243,7 @@ export function extractNovartVideoUrl(payload: unknown, baseUrl: string): string
     "output.url",
     "result.signed_download_url",
     "result.video_url",
-    "result.url"
+    "result.url",
   ]);
   return direct ? resolveUrlAgainstBase(direct, baseUrl) : undefined;
 }
@@ -267,22 +255,11 @@ export function extractNovartVideoUrl(payload: unknown, baseUrl: string): string
  */
 export function getNovartDownloadHeaders(
   videoUrl: string,
-  env: Record<string, string | undefined> = process.env
+  env: EnvRecord = process.env
 ): Record<string, string> {
   const config = getNovartVideoConfig(env);
   if (!config) return {};
-
-  try {
-    const targetOrigin = new URL(videoUrl).origin;
-    const apiOrigin = new URL(config.baseUrl).origin;
-    if (targetOrigin === apiOrigin) {
-      return { Authorization: `Bearer ${config.apiKey}` };
-    }
-  } catch {
-    return {};
-  }
-
-  return {};
+  return sameOriginBearerHeaders(videoUrl, config.baseUrl, config.apiKey);
 }
 
 export async function submitNovartVideoTask(
@@ -292,22 +269,15 @@ export async function submitNovartVideoTask(
 
   const config = getNovartVideoConfig();
   if (!config) {
-    if (!allowPreviewFallback()) {
-      throw new Error(
-        "Novart video credentials or base URL are not configured in production. Set KLING_API_BASE_URL/KLING_API_KEY (or IMAGE_BASE_URL/IMAGE_API_KEY)."
-      );
-    }
-    const outputPath = await createPlaceholderClip({
-      imagePath: input.lastFramePath,
-      outputPath: input.outputPath,
-      durationSeconds: input.clipSeconds
-    });
-    return { kind: "placeholder", outputPath };
+    return createPlaceholderClipOrThrow(
+      input,
+      "Novart video credentials or base URL are not configured in production. Set KLING_API_BASE_URL/KLING_API_KEY (or IMAGE_BASE_URL/IMAGE_API_KEY)."
+    );
   }
 
   const [firstFrameDataUri, lastFrameDataUri] = await Promise.all([
-    readFrameAsDataUri(input.firstFramePath),
-    readFrameAsDataUri(input.lastFramePath)
+    readImageAsDataUri(input.firstFramePath),
+    readImageAsDataUri(input.lastFramePath),
   ]);
 
   const requestBody = buildNovartVideoRequestBody({
@@ -318,7 +288,7 @@ export async function submitNovartVideoTask(
     aspectRatio: input.aspectRatio,
     durationSeconds: config.durationSeconds ?? input.clipSeconds,
     resolution: config.resolution ?? input.resolution,
-    generateAudio: config.generateAudio
+    generateAudio: config.generateAudio,
   });
 
   const createResponse = await fetchWithRetry(
@@ -327,15 +297,15 @@ export async function submitNovartVideoTask(
       method: "POST",
       headers: {
         Authorization: `Bearer ${config.apiKey}`,
-        "Content-Type": "application/json"
+        "Content-Type": "application/json",
       },
-      body: JSON.stringify(requestBody)
+      body: JSON.stringify(requestBody),
     },
     {
       timeoutMs: 120_000,
       maxAttempts: 3,
       baseDelayMs: 3000,
-      label: "novartVideo:create"
+      label: "novartVideo:create",
     }
   );
 
@@ -348,7 +318,9 @@ export async function submitNovartVideoTask(
   const created = (await createResponse.json()) as UnknownJson;
   const taskId = extractNovartVideoTaskId(created);
   if (!taskId) {
-    throw new Error(`Novart video endpoint did not return a task id. Response: ${JSON.stringify(created).slice(0, 400)}`);
+    throw new Error(
+      `Novart video endpoint did not return a task id. Response: ${JSON.stringify(created).slice(0, 400)}`
+    );
   }
 
   return { kind: "remote", taskId };
@@ -357,6 +329,7 @@ export async function submitNovartVideoTask(
 export type CheckNovartVideoOptions = {
   config?: NovartVideoConfig;
   fetchImpl?: typeof fetch;
+  maxAttempts?: number;
 };
 
 export async function checkNovartVideoTaskOnce(
@@ -371,20 +344,22 @@ export async function checkNovartVideoTaskOnce(
   const response = await fetchWithRetry(
     `${config.baseUrl}/videos/${encodeURIComponent(taskId)}`,
     {
-      headers: { Authorization: `Bearer ${config.apiKey}` }
+      headers: { Authorization: `Bearer ${config.apiKey}` },
     },
     {
       timeoutMs: 30_000,
-      maxAttempts: 2,
+      maxAttempts: options.maxAttempts ?? 2,
       baseDelayMs: 1000,
       fetchImpl: options.fetchImpl,
-      label: "novartVideo:pollOnce"
+      label: "novartVideo:pollOnce",
     }
   );
 
   if (!response.ok) {
-    throw new Error(
-      `Novart video status failed (${response.status}): ${(await response.text()).slice(0, 400)}`
+    const body = (await response.text()).slice(0, 400);
+    throw new ProviderHttpError(
+      `Novart video status failed (${response.status}): ${body}`,
+      response.status
     );
   }
 
@@ -397,7 +372,7 @@ export async function checkNovartVideoTaskOnce(
     "data.task_status",
     "data.state",
     "task.status",
-    "novart.status"
+    "novart.status",
   ]);
   const normalizedStatus = rawStatus?.trim().toLowerCase();
 
@@ -415,7 +390,7 @@ export async function checkNovartVideoTaskOnce(
         "data.fail_reason",
         "data.task_status_msg",
         "task.error.message",
-        "task.error"
+        "task.error",
       ]) ?? `Novart video task ${normalizedStatus}`;
     return { status: "failed", error: errorMessage };
   }
@@ -433,14 +408,14 @@ export async function checkNovartVideoTaskOnce(
     const resultsResponse = await fetchWithRetry(
       `${config.baseUrl}/videos/${encodeURIComponent(taskId)}/results`,
       {
-        headers: { Authorization: `Bearer ${config.apiKey}` }
+        headers: { Authorization: `Bearer ${config.apiKey}` },
       },
       {
         timeoutMs: 30_000,
-        maxAttempts: 2,
+        maxAttempts: options.maxAttempts ?? 2,
         baseDelayMs: 1000,
         fetchImpl: options.fetchImpl,
-        label: "novartVideo:results"
+        label: "novartVideo:results",
       }
     );
 
@@ -454,97 +429,33 @@ export async function checkNovartVideoTaskOnce(
 
     return {
       status: "succeed",
-      videoUrl: `${config.baseUrl}/files/videos/${encodeURIComponent(taskId)}/results/0/content`
+      videoUrl: `${config.baseUrl}/files/videos/${encodeURIComponent(taskId)}/results/0/content`,
     };
   }
 
   return { status: "processing" };
 }
 
-export type PollNovartVideoOptions = {
-  attempts?: number;
-  intervalMs?: number;
-  maxConsecutiveErrors?: number;
+export type PollNovartVideoOptions = PollAsyncTaskOptions & {
   config?: NovartVideoConfig;
   fetchImpl?: typeof fetch;
-  sleepImpl?: (ms: number) => Promise<void>;
 };
 
 export async function pollNovartVideoTask(
   taskId: string,
   options: PollNovartVideoOptions = {}
 ): Promise<string> {
-  const attempts = options.attempts ?? Number(process.env.KLING_POLL_ATTEMPTS ?? 120);
-  const intervalMs = options.intervalMs ?? Number(process.env.KLING_POLL_INTERVAL_MS ?? 5000);
-  const maxConsecutiveErrors = options.maxConsecutiveErrors ?? 8;
-  const sleepFn = options.sleepImpl ?? ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)));
-
-  let consecutiveErrors = 0;
-
-  for (let attempt = 0; attempt < attempts; attempt += 1) {
-    try {
-      const check = await checkNovartVideoTaskOnce(taskId, {
+  return pollAsyncVideoTask(
+    "novartVideo:poll",
+    taskId,
+    () =>
+      checkNovartVideoTaskOnce(taskId, {
         config: options.config,
-        fetchImpl: options.fetchImpl
-      });
-      consecutiveErrors = 0;
-
-      if (check.status === "failed") {
-        throw new Error(check.error);
-      }
-      if (check.status === "succeed") {
-        return check.videoUrl;
-      }
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      const statusMatch = message.match(/status failed \((\d{3})\)/);
-      const statusCode = statusMatch ? Number(statusMatch[1]) : undefined;
-      const isRetryableStatus =
-        statusCode !== undefined &&
-        DEFAULT_RETRYABLE_STATUSES.includes(statusCode as (typeof DEFAULT_RETRYABLE_STATUSES)[number]);
-
-      if (isTransientFetchError(error) || isRetryableStatus) {
-        consecutiveErrors += 1;
-        console.warn(
-          `[novartVideo:poll] task ${taskId} transient error (${consecutiveErrors}/${maxConsecutiveErrors}): ${message}`
-        );
-        if (consecutiveErrors >= maxConsecutiveErrors) {
-          throw error;
-        }
-      } else {
-        throw error;
-      }
-    }
-
-    await sleepFn(intervalMs);
-  }
-
-  throw new Error(`Novart video task ${taskId} timed out after ${attempts} polls`);
-}
-
-export async function downloadNovartVideo(
-  videoUrl: string,
-  outputPath: string,
-  env: Record<string, string | undefined> = process.env
-): Promise<string> {
-  await mkdir(path.dirname(outputPath), { recursive: true });
-  const headers = getNovartDownloadHeaders(videoUrl, env);
-  const videoResponse = await fetchWithRetry(
-    videoUrl,
-    { headers },
-    {
-      timeoutMs: 90_000,
-      maxAttempts: 3,
-      baseDelayMs: 2000,
-      label: "novartVideo:download"
-    }
+        fetchImpl: options.fetchImpl,
+        maxAttempts: 1,
+      }),
+    options
   );
-  if (!videoResponse.ok) {
-    throw new Error(`Novart video download failed (${videoResponse.status}): ${videoUrl}`);
-  }
-
-  await writeFile(outputPath, Buffer.from(await videoResponse.arrayBuffer()));
-  return outputPath;
 }
 
 export async function generateNovartVideoClip(input: NovartVideoClipInput): Promise<string> {
@@ -554,14 +465,10 @@ export async function generateNovartVideoClip(input: NovartVideoClipInput): Prom
   }
 
   const videoUrl = await pollNovartVideoTask(submission.taskId);
-  return downloadNovartVideo(videoUrl, input.outputPath);
-}
-
-async function readFrameAsDataUri(filePath: string): Promise<string> {
-  const data = await readFile(filePath);
-  const ext = path.extname(filePath).toLowerCase();
-  const mime = ext === ".png" ? "image/png" : ext === ".webp" ? "image/webp" : "image/jpeg";
-  return `data:${mime};base64,${data.toString("base64")}`;
+  return downloadRemoteVideo(videoUrl, input.outputPath, {
+    headers: getNovartDownloadHeaders(videoUrl),
+    label: "novartVideo:download",
+  });
 }
 
 function resolveUrlAgainstBase(rawUrl: string, baseUrl: string): string {
@@ -570,23 +477,4 @@ function resolveUrlAgainstBase(rawUrl: string, baseUrl: string): string {
   }
   const origin = new URL(baseUrl).origin;
   return new URL(rawUrl, origin).toString();
-}
-
-function getNested(payload: UnknownJson, keyPath: string): unknown {
-  return keyPath.split(".").reduce<unknown>((current, key) => {
-    if (!current || typeof current !== "object") {
-      return undefined;
-    }
-    return (current as UnknownJson)[key];
-  }, payload);
-}
-
-function findString(payload: UnknownJson, paths: string[]): string | undefined {
-  for (const keyPath of paths) {
-    const value = getNested(payload, keyPath);
-    if (typeof value === "string" && value.trim().length > 0) {
-      return value.trim();
-    }
-  }
-  return undefined;
 }

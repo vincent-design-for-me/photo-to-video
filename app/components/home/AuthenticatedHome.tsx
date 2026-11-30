@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { DEFAULT_WORKFLOW_CONFIG } from "@/lib/jobs/config";
 import { Lightbox } from "./Lightbox";
 import { STYLE_CARDS } from "./uploadConfig";
 import { useUploadJob } from "./useUploadJob";
@@ -16,9 +17,22 @@ export function AuthenticatedHome() {
   const [pickingStyle, setPickingStyle] = useState(false);
   const initialTabChosenRef = useRef(false);
   const fetchInFlightRef = useRef(false);
+  const pendingRefreshRef = useRef(false);
+  const optimisticRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (optimisticRefreshTimerRef.current) {
+        clearTimeout(optimisticRefreshTimerRef.current);
+      }
+    };
+  }, []);
 
   const loadJobs = useCallback(async () => {
-    if (fetchInFlightRef.current) return;
+    if (fetchInFlightRef.current) {
+      pendingRefreshRef.current = true;
+      return;
+    }
     if (typeof document !== "undefined" && document.hidden) return;
     fetchInFlightRef.current = true;
     try {
@@ -36,6 +50,10 @@ export function AuthenticatedHome() {
     } finally {
       fetchInFlightRef.current = false;
       setLoadingJobs(false);
+      if (pendingRefreshRef.current) {
+        pendingRefreshRef.current = false;
+        void loadJobs();
+      }
     }
   }, []);
 
@@ -73,11 +91,14 @@ export function AuthenticatedHome() {
         sourceImages: Array.from({ length: created.photoCount }, (_, idx) => ({
           name: `photo-${idx + 1}.jpg`,
           path: "",
+          size: 0,
+          type: "image/jpeg",
         })),
         generatedFrames: [],
         generatedClips: [],
         error: created.runError,
         config: {
+          ...DEFAULT_WORKFLOW_CONFIG,
           styleId: created.styleId,
           style: styleInfo?.name ?? created.styleId,
           aspectRatio: created.aspectRatio,
@@ -91,7 +112,11 @@ export function AuthenticatedHome() {
       setActiveTab("history");
       initialTabChosenRef.current = true;
       // Refresh real server state shortly after inserting the optimistic placeholder
-      setTimeout(() => {
+      if (optimisticRefreshTimerRef.current) {
+        clearTimeout(optimisticRefreshTimerRef.current);
+      }
+      optimisticRefreshTimerRef.current = setTimeout(() => {
+        optimisticRefreshTimerRef.current = null;
         loadJobs();
       }, 1200);
     },

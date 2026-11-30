@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
-import { dispatchVideoPhase } from "../../../../../lib/inngest/dispatch";
-import { requireOwnedJob } from "../../../../../lib/jobs/ownership";
-import { claimJobExecution, mutateJob } from "../../../../../lib/jobs/store";
-import { recordReviewDecisions } from "../../../../../lib/jobs/judgements";
+import { dispatchVideoPhase } from "@/lib/inngest/dispatch";
+import { recordReviewDecisions } from "@/lib/jobs/judgements";
+import { requireOwnedJob } from "@/lib/jobs/ownership";
+import { claimJobExecution, mutateJob } from "@/lib/jobs/store";
+import { formatErrorMessage } from "@/lib/observability/errors";
 
 export const maxDuration = 300;
 
@@ -26,6 +27,9 @@ export async function POST(_request: Request, context: { params: Promise<{ id: s
 
   const job = claim.job;
   const now = new Date().toISOString();
+
+  // Review decisions are calibration telemetry; never allow a transient D1 write failure
+  // here to strand a freshly claimed "running" job without dispatching its video phase.
   await recordReviewDecisions(
     id,
     job.generatedFrames.map((_, frameIndex) => {
@@ -38,13 +42,15 @@ export async function POST(_request: Request, context: { params: Promise<{ id: s
         at: now,
       };
     })
-  );
+  ).catch((err) => {
+    console.warn(`[approve] failed to record review decisions for job ${id}:`, formatErrorMessage(err));
+  });
 
   try {
     const dispatched = await dispatchVideoPhase(id, job.userId);
     return NextResponse.json({ id, status: "running", queue: dispatched.mode }, { status: 202 });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Failed to enqueue video phase";
+    const message = formatErrorMessage(error, "Failed to enqueue video phase");
     await mutateJob(id, () => ({ status: "failed", error: message })).catch(() => {});
     return new NextResponse(message, { status: 502 });
   }

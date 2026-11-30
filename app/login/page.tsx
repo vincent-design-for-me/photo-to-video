@@ -6,7 +6,7 @@ import Link from "next/link";
 import { ArrowRight02Icon, ViewIcon, ViewOffSlashIcon } from "@hugeicons-pro/core-stroke-rounded";
 import { Icon } from "@/app/components/Icon";
 import { authClient } from "@/lib/auth/client";
-import { canonicalizeAuthPath } from "@/lib/auth/paths";
+import { sanitizeNextPath } from "@/lib/auth/paths";
 import { AuthShell } from "@/app/components/auth/AuthShell";
 import styles from "@/app/components/auth/AuthShell.module.css";
 
@@ -22,9 +22,23 @@ export default function LoginPage() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    setNextPath(canonicalizeAuthPath(params.get("next") ?? "/"));
+    const resolvedNext = sanitizeNextPath(params.get("next"));
+    setNextPath(resolvedNext);
     setCallbackError(params.get("error") ?? "");
-  }, []);
+
+    let cancelled = false;
+    authClient
+      .getSession()
+      .then((res) => {
+        if (!cancelled && res.data?.user) {
+          router.replace(resolvedNext);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [router]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -42,7 +56,6 @@ export default function LoginPage() {
 
   return (
     <AuthShell
-      mode="login"
       titleLine1="Welcome back,"
       titleLine2Italic="keep creating"
       subtitle="Sign in to access your video library, saved room presets, and active renders."
