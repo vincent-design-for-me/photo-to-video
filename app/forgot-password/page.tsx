@@ -2,6 +2,10 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { ArrowRight02Icon } from "@hugeicons-pro/core-stroke-rounded";
+import { AuthShell } from "@/app/components/auth/AuthShell";
+import styles from "@/app/components/auth/AuthShell.module.css";
+import { Icon } from "@/app/components/Icon";
 import { authClient } from "@/lib/auth/client";
 
 export default function ForgotPasswordPage() {
@@ -32,45 +36,59 @@ export default function ForgotPasswordPage() {
   }
 
   return (
-    <div className="auth-page">
-      <div className="blob-1" />
-      <div className="blob-2" />
-      <div className="blob-3" />
+    <AuthShell
+      titleLine1="Reset your"
+      titleLine2Italic="account password"
+      subtitle="Enter your email address and we’ll send a secure link to choose a new password."
+      visualImage="/gallery/SCANDINAVIAN.png"
+      visualBadge="Secure Account Recovery"
+      visualTitle="Back to Creating"
+      visualItalic="In Moments"
+      visualCaption="Your restyled room scenes, saved presets, and listing renders stay safely synced in the cloud."
+    >
+      {error && (
+        <div className={styles["alert-error"]} role="alert">
+          {error}
+        </div>
+      )}
+      {success && (
+        <div className={styles["alert-success"]} role="status">
+          {success}
+        </div>
+      )}
 
-      <div className="auth-card">
-        <p className="auth-logo">Photo → Video</p>
-        <h1 className="auth-title">Reset password</h1>
-        <p className="auth-subtitle">
-          Enter your email and we&apos;ll send a reset link
-        </p>
+      <form className={styles["form"]} onSubmit={handleSubmit}>
+        <div className={styles["field"]}>
+          <label htmlFor="forgot-email" className={styles["label"]}>
+            Email address
+          </label>
+          <input
+            id="forgot-email"
+            type="email"
+            className={styles["input"]}
+            placeholder="you@studio.com"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            autoComplete="email"
+            required
+            autoFocus
+          />
+        </div>
 
-        {error && <div className="auth-message error">{error}</div>}
-        {success && <div className="auth-message success">{success}</div>}
+        <button type="submit" className={styles["submit-btn"]} disabled={loading}>
+          <span>{loading ? "Sending…" : "Send Reset Link"}</span>
+          <span className={styles["submit-arrow"]} aria-hidden="true">
+            <Icon icon={ArrowRight02Icon} size={16} strokeWidth={1.75} />
+          </span>
+        </button>
+      </form>
 
-        <form className="auth-form" onSubmit={handleSubmit}>
-          <div className="auth-field">
-            <label htmlFor="email">Email</label>
-            <input
-              id="email"
-              type="email"
-              placeholder="you@example.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-              autoFocus
-            />
-          </div>
-
-          <button type="submit" className="auth-submit" disabled={loading}>
-            {loading ? "Sending…" : "Send Reset Link"}
-          </button>
-        </form>
-
-        <p className="auth-footer">
-          Remember your password?{" "}
-          <Link href="/login">Sign in</Link>
-        </p>
+      <div className={styles["switch-row"]}>
+        <span>Remember your password?</span>
+        <Link href="/login" className={styles["switch-link"]}>
+          Sign in
+        </Link>
       </div>
-    </div>
+    </AuthShell>
   );
 }

@@ -125,22 +125,30 @@
 - **Verification**: `npm run verify` (`typecheck` + `lint:css` + `check:arch` 0 violations + 69/69 tests).
 
 ### Batch 12 — Transitive AST Guardrail Hardening, Docs Sync & Final Verification
-- **Status**: Done
+- **Status**: Done (`fce9da8`)
 - **Changes**:
   - Upgraded `scripts/check-architecture.ts` to 11 AST-verified rules: transitive `edge-runtime-safety` and transitive `client-bundle-safety` (automatically discovering all `"use client"` roots and checking against Node `builtinModules` + server-only modules), `store-boundary` (`app/` cannot bypass `lib/jobs/store.ts`), non-test `no-orphan-modules`, AST-based `env-config-ssot` (property, bracket, and destructured reads), and AST-based `no-duplicate-helper` covering both legacy and canonical helper names.
   - Added positive violation-detection test in `test/architecture.test.ts` proving the checker catches real regressions.
   - Synced `docs/architecture/{OVERVIEW,BACKLOG,ADR,PROGRESS}.md` with final metrics and Pending Confirmation items.
 
+### Batch 13 — User-Approved Auth UI Alignment, Env-Driven Origins & Docs Archival
+- **Status**: Done
+- **Changes**:
+  - Migrated `app/forgot-password/page.tsx` and `app/reset-password/page.tsx` onto canonical `AuthShell` + `AuthShell.module.css` (adding `.alert-success` token styles and password show/hide toggles), and pruned 119 lines of orphaned legacy auth CSS (`blob-*`, `blob-drift-*`, `auth-message*`) from `app/styles.css`.
+  - Removed hardcoded `DEFAULT_TRUSTED_ORIGINS` from `lib/auth/server.ts`, deriving `baseURL` and `trustedOrigins` cleanly from `BETTER_AUTH_URL`, `VERCEL_PROJECT_PRODUCTION_URL`, `VERCEL_URL`, `VERCEL_BRANCH_URL`, and `BETTER_AUTH_TRUSTED_ORIGINS`; documented in `.env.example` and added unit tests.
+  - Archived historical docs (`supabase-vercel-deployment-guide.md`, `UIUX-higgsfield-proposal.md`, `2026-04-16-nano-banana-kling-automator.md`) into `docs/archive/` with an explanatory `README.md`.
+  - Kept all ~84 MB root/public sample media untouched per user confirmation.
+
 ---
 
 ## Final Metrics (`refactor/architecture-governance`)
-- **Tests**: **70 passing / 0 failing** (`npm test`) — up from 54 baseline (+16 tests covering D1/local stores, security, media streaming, polling, architecture invariants)
+- **Tests**: **71 passing / 0 failing** (`npm test`) — up from 54 baseline (+17 tests covering D1/local stores, security, auth origins, media streaming, polling, architecture invariants)
 - **Typecheck**: `npm run typecheck` — **0 errors**
 - **Stylelint (`*.module.css`)**: `npm run lint:css` — **0 errors**
 - **Architecture Enforcer (`npm run check:arch`)**: **11 AST rules, 0 violations**
 - **Circular Dependencies**: **0** (down from 9)
 - **Deep Relative Imports (`../../`) in `app/`**: **0** (down from 12 files / 38 statements)
-- **Global CSS (`app/styles.css`)**: **1,787 lines** (down from 4,433 lines — **-2,646 dead lines removed**)
+- **Global CSS (`app/styles.css`)**: **1,668 lines** (down from 4,433 lines — **-2,765 dead lines removed**)
 - **Orphaned Modules**: **0** (down from 3 dead components + dead exports)
-- **Legacy Residue**: `supabase/` removed, tracked `.DS_Store`/`tsconfig.tsbuildinfo`/`work/*`/`test-output.mp4` removed, `README.md` & `CLAUDE.md` synced
+- **Legacy Residue**: `supabase/` removed, tracked `.DS_Store`/`tsconfig.tsbuildinfo`/`work/*`/`test-output.mp4` removed, historical docs archived to `docs/archive/`, `README.md` & `CLAUDE.md` synced
 - **Next.js Production Build (`npm run build`)**: Passing cleanly

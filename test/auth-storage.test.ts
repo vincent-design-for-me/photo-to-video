@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { hasSessionCookieHeader } from "../lib/auth/cookies";
 import { buildLoginHref, canonicalizeAuthPath, isPublicPath, sanitizeNextPath } from "../lib/auth/paths";
+import { resolveBaseURL, resolveTrustedOrigins } from "../lib/auth/server";
 import { getR2Config, isCloudMode, isD1Configured, isR2Configured } from "../lib/cloudflare/config";
 import { D1HttpDatabase, normalizeD1Param } from "../lib/cloudflare/d1";
 import { parseByteRange, parseIndexParam, serveJobMediaResponse } from "../lib/http/mediaResponse";
@@ -62,6 +63,45 @@ test("hasSessionCookieHeader matches exact session cookie names with non-empty v
   assert.equal(hasSessionCookieHeader("fake_better-auth.session_token=abc"), false);
   assert.equal(hasSessionCookieHeader("foo=1; better-auth.session_token=tok123"), true);
   assert.equal(hasSessionCookieHeader("__Secure-better-auth.session_token=tok123"), true);
+});
+
+test("resolveBaseURL and resolveTrustedOrigins derive origins cleanly from env without hardcoded domains", () => {
+  assert.equal(
+    resolveBaseURL({
+      VERCEL_ENV: "production",
+      VERCEL_PROJECT_PRODUCTION_URL: "app.example.com",
+      VERCEL_URL: "app-abc123.vercel.app",
+    }),
+    "https://app.example.com"
+  );
+  assert.equal(
+    resolveBaseURL({
+      VERCEL_ENV: "preview",
+      VERCEL_PROJECT_PRODUCTION_URL: "app.example.com",
+      VERCEL_URL: "app-pr-1.vercel.app",
+    }),
+    "https://app-pr-1.vercel.app"
+  );
+  assert.deepEqual(
+    resolveTrustedOrigins({
+      NODE_ENV: "production",
+      VERCEL_PROJECT_PRODUCTION_URL: "app.example.com",
+      VERCEL_URL: "https://app-pr-1.vercel.app/",
+      VERCEL_BRANCH_URL: "app-git-main.vercel.app",
+      BETTER_AUTH_TRUSTED_ORIGINS: "https://studio.example.com/, alias.example.com",
+    }),
+    [
+      "https://app.example.com",
+      "https://app-pr-1.vercel.app",
+      "https://app-git-main.vercel.app",
+      "https://studio.example.com",
+      "https://alias.example.com",
+    ]
+  );
+  assert.deepEqual(resolveTrustedOrigins({ NODE_ENV: "development" }), [
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
+  ]);
 });
 
 test("getStorageObjectKeyForWorkflowFile infers source and generated asset keys", () => {

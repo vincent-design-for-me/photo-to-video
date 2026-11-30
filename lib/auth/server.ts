@@ -4,13 +4,8 @@ import { betterAuth } from "better-auth";
 import { nextCookies } from "better-auth/next-js";
 import { isD1Configured } from "../cloudflare/config";
 import { getD1Database } from "../cloudflare/d1";
+import type { EnvRecord } from "../config/env";
 import { fetchWithRetry } from "../http/fetchWithRetry";
-
-const DEFAULT_TRUSTED_ORIGINS = [
-  "https://photo-to-video-brown.vercel.app",
-  "https://photo-to-video-vincent-design-for-mes-projects.vercel.app",
-  "https://photo-to-video-git-main-vincent-design-for-mes-projects.vercel.app",
-];
 
 /** How long a signed session cookie is trusted before D1 is consulted again. */
 const SESSION_COOKIE_CACHE_SECONDS = 5 * 60;
@@ -23,27 +18,32 @@ function normalizeOriginUrl(raw?: string): string | undefined {
     : `https://${trimmed}`;
 }
 
-function resolveBaseURL(): string {
-  const configured = normalizeOriginUrl(process.env.BETTER_AUTH_URL);
+export function resolveBaseURL(env: EnvRecord = process.env): string {
+  const configured = normalizeOriginUrl(env.BETTER_AUTH_URL);
   if (configured) return configured;
-  const vercelUrl = normalizeOriginUrl(process.env.VERCEL_URL);
+  if (env.VERCEL_ENV === "production") {
+    const productionUrl = normalizeOriginUrl(env.VERCEL_PROJECT_PRODUCTION_URL);
+    if (productionUrl) return productionUrl;
+  }
+  const vercelUrl = normalizeOriginUrl(env.VERCEL_URL);
   if (vercelUrl) return vercelUrl;
   return "http://localhost:3000";
 }
 
-function resolveTrustedOrigins(): string[] {
-  const origins = new Set<string>(DEFAULT_TRUSTED_ORIGINS);
+export function resolveTrustedOrigins(env: EnvRecord = process.env): string[] {
+  const origins = new Set<string>();
   const envOrigins = [
-    process.env.BETTER_AUTH_URL,
-    process.env.VERCEL_URL,
-    process.env.VERCEL_BRANCH_URL,
-    ...(process.env.BETTER_AUTH_TRUSTED_ORIGINS?.split(",") ?? []),
+    env.BETTER_AUTH_URL,
+    env.VERCEL_PROJECT_PRODUCTION_URL,
+    env.VERCEL_URL,
+    env.VERCEL_BRANCH_URL,
+    ...(env.BETTER_AUTH_TRUSTED_ORIGINS?.split(",") ?? []),
   ];
   for (const raw of envOrigins) {
     const normalized = normalizeOriginUrl(raw);
     if (normalized) origins.add(normalized);
   }
-  if (process.env.NODE_ENV !== "production") {
+  if (env.NODE_ENV !== "production") {
     origins.add("http://localhost:3000");
     origins.add("http://127.0.0.1:3000");
   }

@@ -46,27 +46,23 @@
 | 9 | Repo hygiene (`supabase/`, tracked `.DS_Store`/`work/`/`test-output.mp4`/`tsconfig.tsbuildinfo`, `README.md`), AST architecture guardrail (`scripts/check-architecture.ts` + `test/architecture.test.ts`), `npm run verify` | P0 | Medium | Done (`c0e9d8e`) |
 | 10 | Round-2 Security & Adversarial Review Fixes: atomic `insertJob` + `JobAlreadyExistsError` (prevents duplicate `jobId` IDOR/R2 deletion), local/D1 `jobId` traversal guards, `extensionForImage` allowlist, `sameOriginBearerHeaders`, dot-segment open-redirect fix, stale-cookie middleware bounce fix, `.gallery-ba-slider` CSS nesting fix | P0 | High | Done (`a48883c`) |
 | 11 | Round-2 Pipeline, Streaming & Client Reliability: `failJobStep`, Inngest judge batching & video timeout failure marking, `pollAsyncVideoTask` fail-fast fix, `Readable.toWeb` streaming + R2 redirect `Cache-Control` + `parseIndexParam`, `formatErrorMessage` semantics & adoption, client state/listener fixes (`JobClient`, `useUploadJob`, `WorkspaceRail`, `AuthenticatedHome`, `BeforeAfterSlider`, `LibraryClient`), temp-dir test isolation | P1 | High | Done (`e53c028`) |
-| 12 | Strengthened 11-rule transitive AST architecture enforcer (`client-bundle-safety`, transitive `edge-runtime-safety`, `store-boundary`, non-test `no-orphan-modules`, AST env/helper checks) + positive detection tests + final docs sync & build verification | P0 | Medium | Done |
+| 12 | Strengthened 11-rule transitive AST architecture enforcer (`client-bundle-safety`, transitive `edge-runtime-safety`, `store-boundary`, non-test `no-orphan-modules`, AST env/helper checks) + positive detection tests + final docs sync & build verification | P0 | Medium | Done (`fce9da8`) |
+| 13 | User-approved follow-ups: migrate `forgot-password`/`reset-password` to `AuthShell` & prune 119 lines of legacy auth CSS, replace hardcoded Vercel origins in `lib/auth/server.ts` with `VERCEL_PROJECT_PRODUCTION_URL` + env resolution, archive historical docs into `docs/archive/` | P1 | Low | Done |
 
 ---
 
-## 3. Pending Confirmation (Requires Product / Human Decision)
+## 3. Pending Confirmation & User Decisions
 
-These items are intentionally NOT changed autonomously because they involve brand/product decisions, visual redesigns, or deleting potentially valuable user reference artifacts:
-
+### Open Decisions
 1. **Brand Color Palette Alignment (`DESIGN.md` vs `:root` in `app/styles.css`)**:
    - Already noted in `docs/STYLING.md`. Live `:root` uses teal (`--accent: #1c806e`), whereas `DESIGN.md` defines the ElevenLabs monochrome ink palette (`#292524` / `#0c0a09`). Requires human decision: update `DESIGN.md` to match live teal brand, or re-skin the app to `DESIGN.md`.
-2. **Forgot-Password & Reset-Password Visual Alignment**:
-   - `app/login/page.tsx` and `app/signup/page.tsx` use the redesigned split `AuthShell` (`AuthShell.module.css`), while `app/forgot-password/page.tsx` and `app/reset-password/page.tsx` still reference legacy `.auth-page` / `.auth-card` / `.auth-form` classes (whose CSS rules were already removed in an earlier migration, leaving those two pages mostly unstyled). Migrating them to `AuthShell` changes visible UI layout and requires product confirmation.
-3. **Root Sample Media & Legacy `public/` Media Files**:
-   - Large binary/data files tracked at repo root with zero code references: `0_Cosmic_Doorway_3840x2160.mp4` (31 MB), `0_Smoke_Reflection_3840x2160.mp4` (16 MB), `kling_20260418_作品_16_9_cinem_2516_0.mp4` (14 MB), and `pg_listings.json` (60 KB).
-   - Unreferenced legacy media in `public/` (~23.3 MB total): `public/auth-bg.mp4`, `public/auth-app-bg.jpg`, `public/hero-bg.jpg`, `public/auth-hero.jpg`.
-   - Left untouched until user confirms whether they can be deleted or moved out of Git.
-4. **Local-Offline Mode Policy (`POST /api/jobs` Cloud Guard & Local Auth Bypass)**:
-   - `app/api/jobs/route.ts` currently returns `500` when `!isCloudMode()`, even though `lib/jobs/store.local.ts` and `lib/auth/server.ts` (`node:sqlite`) support full local offline dev. Conversely, `lib/jobs/ownership.ts` bypasses authentication when `!isD1Configured()`. Confirm intended local-dev vs production fail-closed policy before altering `POST /api/jobs` or `ownership.ts`.
-5. **Historical Deployment & Design Docs**:
-   - `docs/supabase-vercel-deployment-guide.md`, `docs/UIUX-higgsfield-proposal.md`, and `docs/superpowers/plans/2026-04-16-nano-banana-kling-automator.md` are historical planning/reference documents. Left intact unless user asks to archive/delete them.
-6. **Hardcoded Preview/Production Origin Lists**:
-   - `DEFAULT_TRUSTED_ORIGINS` in `lib/auth/server.ts` and `cloudflare/r2-cors.json` share the same 3 Vercel domain strings. Moving entirely to env-only `BETTER_AUTH_TRUSTED_ORIGINS` could break existing Vercel deployments if the env var is not yet configured in Vercel project settings; kept as defaults with env extension until deployment config is confirmed.
-7. **Remaining Global CSS Migration (`app/styles.css` → `*.module.css`)**:
-   - After pruning provably dead CSS (~2,644 lines), the remaining live rules in `app/styles.css` cover `JobClient`/`JobLoading`, `Navbar`, `LibraryClient`, `BeforeAfterSlider`, `Lightbox`, and `forgot/reset-password`. Full migration of those live feature styles into CSS Modules is safe to do incrementally per `docs/STYLING.md` when touching each feature, without risking unintended CSS cascade/visual regressions.
+2. **Local-Offline Mode Policy (`POST /api/jobs` Cloud Guard & Local Auth Bypass)**:
+   - `app/api/jobs/route.ts` currently returns `500` when `!isCloudMode()`, whereas `lib/jobs/ownership.ts` bypasses auth when `!isD1Configured()`. Pending user choice between Option A (production fail-closed + local dev offline mode) and Option B (cloud-only strict mode across all environments).
+3. **Remaining Global CSS Migration (`app/styles.css` → `*.module.css`)**:
+   - Approved for incremental migration per `docs/STYLING.md` whenever each remaining feature (`JobClient`, `Navbar`, `LibraryClient`, `BeforeAfterSlider`, `Lightbox`) is next edited; `app/styles.css` is down to 1,668 lines after pruning legacy auth rules.
+
+### Resolved Decisions
+- **Root Sample Media & Legacy `public/` Media (~84 MB)**: Intentionally **kept untouched** per user decision (`0_Cosmic_Doorway_3840x2160.mp4`, `0_Smoke_Reflection_3840x2160.mp4`, `kling_*.mp4`, `pg_listings.json`, `public/auth-bg.mp4`, `public/auth-app-bg.jpg`, `public/hero-bg.jpg`, `public/auth-hero.jpg`).
+- **Forgot-Password & Reset-Password Visual Alignment**: Completed in Batch 13 (`AuthShell` + `AuthShell.module.css`).
+- **Hardcoded Vercel Trusted Origins**: Removed from `lib/auth/server.ts` in Batch 13 in favor of `VERCEL_PROJECT_PRODUCTION_URL` / `VERCEL_URL` / `VERCEL_BRANCH_URL` / `BETTER_AUTH_TRUSTED_ORIGINS`.
+- **Historical Docs**: Archived under `docs/archive/` in Batch 13.
